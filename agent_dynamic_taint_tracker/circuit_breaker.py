@@ -1,0 +1,110 @@
+"""Memory Sanitizer Circuit Breaker with Golden Snapshotting and Rollback."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import time
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+
+from .models import BreakerState, TaintLabel
+
+
+class MemorySanitizerCircuitBreaker:
+    """State machine maintaining memory integrity and executing golden rollbacks under taint."""
+
+    TAINT_WEIGHTS: Dict[TaintLabel, float] = {
+        TaintLabel.PROMPT_INJECTION: 8.0,
+        TaintLabel.CODE_EXEC_PAYLOAD: 6.0,
+        TaintLabel.SECRET_CREDENTIAL: 7.0,
+        TaintLabel.MCP_SCHEMA_INJECTION: 7.0,
+        TaintLabel.UNTRUSTED_INGRESS: 3.0,
+        TaintLabel.PII_DATA: 2.0,
+    }
+
+    SUSPECT_THRESHOLD: float = 3.0
+    QUARANTINE_THRESHOLD: float = 10.0
+
+    def __init__(self) -> None:
+        self.state: BreakerState = BreakerState.CLEAN
+        self.taint_score: float = 0.0
+        self.golden_snapshots: Dict[str, Dict[str, Any]] = {}
+        self.active_context_id: Optional[str] = None
+        self.history: List[Dict[str, Any]] = []
+
+    def create_snapshot(self, context_id: str, memory_state: Dict[str, Any]) -> str:
+        """Capture a clean golden snapshot of conversational context and working memory.
+        
+        Returns the SHA-256 fingerprint hash of the snapshot.
+        """
+        cloned = copy.deepcopy(memory_state)
+        self.golden_snapshots[context_id] = cloned
+        self.active_context_id = context_id
+
+        serialized = json.dumps(cloned, sort_keys=True, default=str)
+        fingerprint = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+        self.history.append({
+            "timestamp": time.time(),
+            "event": "SNAPSHOT_CREATED",
+            "context_id": context_id,
+            "fingerprint": fingerprint,
+        })
+        return fingerprint
+
+    def record_taint(self, labels: Sequence[TaintLabel]) -> Tuple[BreakerState, float]:
+        """Record newly encountered taint labels, accumulate penalty score, and update state."""
+        incremental_score = sum(self.TAINT_WEIGHTS.get(lbl, 1.0) for lbl in labels)
+        self.taint_score += incremental_score
+
+        previous_state = self.state
+        if self.taint_score >= self.QUARANTINE_THRESHOLD:
+            self.state = BreakerState.TAINT_QUARANTINED
+        elif self.taint_score >= self.SUSPECT_THRESHOLD:
+            self.state = BreakerState.TAINT_SUSPECT
+        else:
+            self.state = BreakerState.CLEAN
+
+        self.history.append({
+            "timestamp": time.time(),
+            "event": "TAINT_ACCUMULATED",
+            "added_labels": [lbl.value for lbl in labels],
+            "incremental": incremental_score,
+            "total_score": self.taint_score,
+            "previous_state": previous_state.value,
+            "new_state": self.state.value,
+        })
+        return self.state, self.taint_score
+
+    def rollback_to_golden(self, context_id: Optional[str] = None) -> Dict[str, Any]:
+        """Execute atomic rollback to the golden snapshot, wiping contaminated memory state."""
+        target_ctx = context_id or self.active_context_id
+        if not target_ctx or target_ctx not in self.golden_snapshots:
+            raise KeyError(f"No golden snapshot found for context '{target_ctx}'")
+
+        restored_memory = copy.deepcopy(self.golden_snapshots[target_ctx])
+        self.state = BreakerState.PURGED
+        self.taint_score = 0.0
+
+        self.history.append({
+            "timestamp": time.time(),
+            "event": "ROLLBACK_EXECUTED",
+            "context_id": target_ctx,
+            "new_state": self.state.value,
+        })
+        return restored_memory
+
+    def reset(self) -> None:
+        """Reset the circuit breaker back to initial clean state."""
+        self.state = BreakerState.CLEAN
+        self.taint_score = 0.0
+        self.active_context_id = None
+        self.history.append({
+            "timestamp": time.time(),
+            "event": "BREAKER_RESET",
+        })
+
+    def should_attenuate_capabilities(self) -> bool:
+        """Determine if agent capability tokens must be attenuated to read-only permissions."""
+        return self.state in (BreakerState.TAINT_SUSPECT, BreakerState.TAINT_QUARANTINED)

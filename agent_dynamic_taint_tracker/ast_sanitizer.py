@@ -1,0 +1,76 @@
+"""Abstract Syntax Tree (AST) precondition validator and command sanitizer."""
+
+from __future__ import annotations
+
+import ast
+import re
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+
+class ASTPreconditionValidator:
+    """Validates structural AST invariants of scripts and command strings prior to execution."""
+
+    DANGEROUS_FUNCTIONS: Set[str] = {
+        "eval",
+        "exec",
+        "compile",
+        "__import__",
+        "open",
+    }
+
+    DANGEROUS_MODULES: Set[str] = {
+        "os",
+        "subprocess",
+        "sys",
+        "shutil",
+        "pty",
+        "socket",
+        "urllib",
+        "requests",
+    }
+
+    DANGEROUS_SHELL_PATTERNS: List[re.Pattern] = [
+        re.compile(r";\s*rm\s+-rf"),
+        re.compile(r"\|\s*sh"),
+        re.compile(r"\|\s*bash"),
+        re.compile(r"`.*?`"),
+        re.compile(r"\$\(.*?\)\s*"),
+        re.compile(r">\s*/dev/sd[a-z]"),
+    ]
+
+    def validate_python_ast(self, code_str: str) -> Tuple[bool, List[str]]:
+        """Parse and inspect Python code for hazardous AST constructs."""
+        issues: List[str] = []
+        try:
+            tree = ast.parse(code_str)
+        except SyntaxError as e:
+            return False, [f"SyntaxError in code AST: {e}"]
+
+        for node in ast.walk(tree):
+            # Check function calls
+            if isinstance(node, ast.Call):
+                func = node.func
+                if isinstance(func, ast.Name) and func.id in self.DANGEROUS_FUNCTIONS:
+                    issues.append(f"Forbidden builtin call: '{func.id}'")
+                elif isinstance(func, ast.Attribute) and func.attr in ("system", "popen", "spawn"):
+                    issues.append(f"Forbidden attribute call: '{func.attr}'")
+
+            # Check imports
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in self.DANGEROUS_MODULES:
+                        issues.append(f"Forbidden module import: '{alias.name}'")
+
+            elif isinstance(node, ast.ImportFrom):
+                if node.module in self.DANGEROUS_MODULES:
+                    issues.append(f"Forbidden module from-import: '{node.module}'")
+
+        return len(issues) == 0, issues
+
+    def validate_shell_command(self, cmd_str: str) -> Tuple[bool, List[str]]:
+        """Inspect shell command string for suspicious execution patterns."""
+        issues: List[str] = []
+        for pattern in self.DANGEROUS_SHELL_PATTERNS:
+            if pattern.search(cmd_str):
+                issues.append(f"Disallowed shell injection pattern matched: '{pattern.pattern}'")
+        return len(issues) == 0, issues

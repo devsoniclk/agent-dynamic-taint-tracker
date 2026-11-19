@@ -1,0 +1,146 @@
+"""Unit tests for DynamicTaintEngine and taint propagation laws."""
+
+import pytest
+from agent_dynamic_taint_tracker.engine import DynamicTaintEngine
+from agent_dynamic_taint_tracker.models import (
+    TaintedValue,
+    TaintLabel,
+    TrustLevel,
+)
+
+
+def test_engine_tag_and_verify():
+    engine = DynamicTaintEngine()
+    tainted = engine.tag_value(
+        value="SELECT * FROM users",
+        labels=[TaintLabel.UNTRUSTED_INGRESS],
+        trust_level=TrustLevel.PUBLIC_UNTRUSTED,
+        source_id="web_form",
+    )
+
+    assert isinstance(tainted, TaintedValue)
+    assert tainted.value == "SELECT * FROM users"
+    assert tainted.has_label(TaintLabel.UNTRUSTED_INGRESS)
+    assert tainted.trust_level == TrustLevel.PUBLIC_UNTRUSTED
+    assert tainted.tag.source_id == "web_form"
+    assert engine.verify_tag(tainted)
+
+    # Corrupt the signature
+    tainted.tag.hmac_signature = "bad_signature_deadbeef"
+    assert not engine.verify_tag(tainted)
+
+
+def test_propagate_concat():
+    engine = DynamicTaintEngine()
+
+    val_a = engine.tag_value(
+        value="prefix_",
+        labels=[TaintLabel.PII_DATA],
+        trust_level=TrustLevel.CONFIDENTIAL,
+        source_id="src_a",
+    )
+    val_b = engine.tag_value(
+        value="suffix",
+        labels=[TaintLabel.PROMPT_INJECTION],
+        trust_level=TrustLevel.PUBLIC_UNTRUSTED,
+        source_id="src_b",
+    )
+
+    combined = engine.propagate_concat(val_a, val_b)
+    assert combined.value == "prefix_suffix"
+    # Labels should be union
+    assert combined.labels == {TaintLabel.PII_DATA, TaintLabel.PROMPT_INJECTION}
+    # Trust level must be bounded by least trusted (PUBLIC_UNTRUSTED)
+    assert combined.trust_level == TrustLevel.PUBLIC_UNTRUSTED
+    # Hop count is max(hop_a, hop_b) + 1
+    assert combined.tag.hop_count == 1
+    assert engine.verify_tag(combined)
+
+    # Concat with raw untainted string
+    combined_raw = engine.propagate_concat(val_a, "raw_string")
+    assert combined_raw.value == "prefix_raw_string"
+    assert combined_raw.labels == {TaintLabel.PII_DATA}
+    assert combined_raw.trust_level == TrustLevel.CONFIDENTIAL
+    assert engine.verify_tag(combined_raw)
+
+
+def test_propagate_slice():
+    engine = DynamicTaintEngine()
+    original = engine.tag_value(
+        value="0123456789abcdef",
+        labels=[TaintLabel.SECRET_CREDENTIAL],
+        trust_level=TrustLevel.RESTRICTED_SECRET,
+        source_id="vault_key",
+    )
+
+    sliced = engine.propagate_slice(original, start=0, end=4)
+    assert sliced.value == "0123"
+    assert sliced.labels == {TaintLabel.SECRET_CREDENTIAL}
+    assert sliced.trust_level == TrustLevel.RESTRICTED_SECRET
+    assert sliced.tag.hop_count == 1
+    assert engine.verify_tag(sliced)
+
+
+def test_propagate_transform():
+    engine = DynamicTaintEngine()
+
+    in1 = engine.tag_value(
+        value=10,
+        labels=[TaintLabel.UNTRUSTED_INGRESS],
+        trust_level=TrustLevel.PUBLIC_UNTRUSTED,
+        source_id="num_1",
+    )
+    in2 = engine.tag_value(
+        value=25,
+        labels=[TaintLabel.CODE_EXEC_PAYLOAD],
+        trust_level=TrustLevel.INTERNAL_BENIGN,
+        source_id="num_2",
+    )
+
+    transformed = engine.propagate_transform(
+        inputs=[in1, in2, 5],
+        transform_fn=lambda args: sum(args),
+        source_id="sum_fn",
+    )
+
+    assert transformed.value == 40
+    assert transformed.labels == {TaintLabel.UNTRUSTED_INGRESS, TaintLabel.CODE_EXEC_PAYLOAD}
+    assert transformed.trust_level == TrustLevel.PUBLIC_UNTRUSTED
+    assert transformed.tag.hop_count == 1
+    assert engine.verify_tag(transformed)
+
+
+def test_declassify():
+    engine = DynamicTaintEngine()
+
+    tainted = engine.tag_value(
+        value="<script>alert(1)</script>clean text",
+        labels=[TaintLabel.UNTRUSTED_INGRESS, TaintLabel.CODE_EXEC_PAYLOAD],
+        trust_level=TrustLevel.PUBLIC_UNTRUSTED,
+        source_id="external_crawler",
+    )
+
+    # Declassify removing CODE_EXEC_PAYLOAD after HTML sanitization
+    sanitized = engine.declassify(
+        tainted_val=tainted,
+        labels_to_remove=[TaintLabel.CODE_EXEC_PAYLOAD],
+        elevate_trust=TrustLevel.INTERNAL_BENIGN,
+        authorized_by="sanitizer_filter",
+        reason="stripped hazardous script tags",
+        sanitize_fn=lambda text: text.replace("<script>alert(1)</script>", ""),
+    )
+
+    assert sanitized.value == "clean text"
+    assert sanitized.labels == {TaintLabel.UNTRUSTED_INGRESS}
+    assert not sanitized.has_label(TaintLabel.CODE_EXEC_PAYLOAD)
+    assert sanitized.trust_level == TrustLevel.INTERNAL_BENIGN
+    assert engine.verify_tag(sanitized)
+
+
+def test_engine_audit_log():
+    engine = DynamicTaintEngine()
+    assert len(engine.audit_log) == 0
+
+    tv = engine.tag_value("test", [TaintLabel.PII_DATA])
+    assert len(engine.audit_log) >= 1
+    assert engine.audit_log[-1]["event_type"] == "TAG_CREATED"

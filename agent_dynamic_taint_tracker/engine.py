@@ -1,0 +1,215 @@
+"""Dynamic Taint Tracking Engine with Cryptographic Propagation Laws."""
+
+from __future__ import annotations
+
+import os
+import secrets
+import time
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
+
+from .lattice import InformationFlowLattice
+from .models import (
+    CryptographicTaintTag,
+    TaintedValue,
+    TaintLabel,
+    TrustLevel,
+)
+
+
+class DynamicTaintEngine:
+    """Core cryptographic engine enforcing dynamic taint tracking and propagation."""
+
+    def __init__(self, secret_key: Optional[bytes] = None) -> None:
+        self.secret_key = secret_key or secrets.token_bytes(32)
+        self.lattice = InformationFlowLattice()
+        self.audit_log: List[Dict[str, Any]] = []
+
+    def _record_audit(self, event_type: str, details: Dict[str, Any]) -> None:
+        self.audit_log.append({
+            "timestamp": time.time(),
+            "event_type": event_type,
+            "details": details,
+        })
+
+    def tag_value(
+        self,
+        value: Any,
+        labels: Optional[Sequence[TaintLabel]] = None,
+        trust_level: TrustLevel = TrustLevel.PUBLIC_UNTRUSTED,
+        source_id: str = "default_source",
+    ) -> TaintedValue:
+        """Wrap an untrusted or classified value with an attested cryptographic taint tag."""
+        label_set = set(labels) if labels else set()
+        timestamp = time.time()
+        hop_count = 0
+
+        # Construct unsigned tag
+        tag = CryptographicTaintTag(
+            source_id=source_id,
+            labels=label_set,
+            trust_level=trust_level,
+            timestamp=timestamp,
+            hop_count=hop_count,
+            hmac_signature="",
+        )
+        tag.hmac_signature = tag.compute_digest(self.secret_key)
+
+        tainted = TaintedValue(value=value, tag=tag)
+        self._record_audit("TAG_CREATED", {
+            "source_id": source_id,
+            "trust_level": trust_level.name,
+            "labels": [lbl.value for lbl in label_set],
+        })
+        return tainted
+
+    def verify_tag(self, tainted_val: TaintedValue) -> bool:
+        """Verify the cryptographic HMAC authenticity of a tainted value."""
+        is_valid = tainted_val.tag.verify_integrity(self.secret_key)
+        if not is_valid:
+            self._record_audit("SIGNATURE_VERIFICATION_FAILED", {
+                "source_id": tainted_val.tag.source_id,
+                "labels": [lbl.value for lbl in tainted_val.tag.labels],
+            })
+        return is_valid
+
+    def propagate_concat(
+        self,
+        val_a: Union[TaintedValue, str, Any],
+        val_b: Union[TaintedValue, str, Any],
+        source_id: Optional[str] = None,
+    ) -> TaintedValue:
+        """Apply monotonic propagation law to string concatenation or collection merging:
+        - Labels: Union(Labels_A, Labels_B)
+        - TrustLevel: min(TrustLevel_A, TrustLevel_B) (bounded by least-trusted component)
+        - Hop Count: max(Hop_A, Hop_B) + 1
+        """
+        tag_a = val_a.tag if isinstance(val_a, TaintedValue) else None
+        tag_b = val_b.tag if isinstance(val_b, TaintedValue) else None
+
+        raw_a = val_a.value if isinstance(val_a, TaintedValue) else str(val_a)
+        raw_b = val_b.value if isinstance(val_b, TaintedValue) else str(val_b)
+        concatenated_value = f"{raw_a}{raw_b}"
+
+        combined_labels: Set[TaintLabel] = set()
+        trust_levels: List[TrustLevel] = []
+        hop_counts: List[int] = [0]
+        sources: List[str] = []
+
+        if tag_a:
+            combined_labels.update(tag_a.labels)
+            trust_levels.append(tag_a.trust_level)
+            hop_counts.append(tag_a.hop_count)
+            sources.append(tag_a.source_id)
+        if tag_b:
+            combined_labels.update(tag_b.labels)
+            trust_levels.append(tag_b.trust_level)
+            hop_counts.append(tag_b.hop_count)
+            sources.append(tag_b.source_id)
+
+        derived_trust = min(trust_levels, key=lambda t: t.value) if trust_levels else TrustLevel.PUBLIC_UNTRUSTED
+        derived_hop = max(hop_counts) + 1
+        derived_source = source_id or "+".join(sources) or "concatenation"
+
+        new_tag = CryptographicTaintTag(
+            source_id=derived_source,
+            labels=combined_labels,
+            trust_level=derived_trust,
+            timestamp=time.time(),
+            hop_count=derived_hop,
+            hmac_signature="",
+        )
+        new_tag.hmac_signature = new_tag.compute_digest(self.secret_key)
+
+        return TaintedValue(value=concatenated_value, tag=new_tag)
+
+    def propagate_slice(
+        self,
+        tainted_val: TaintedValue,
+        start: Optional[int] = None,
+        end: Optional[int] = None,
+    ) -> TaintedValue:
+        """Propagate taint metadata to string slice or substring.
+        Substrings inherit all taint labels and trust bounds of the parent.
+        """
+        raw_val = str(tainted_val.value)
+        sliced_val = raw_val[start:end]
+
+        new_tag = CryptographicTaintTag(
+            source_id=f"{tainted_val.tag.source_id}[slice]",
+            labels=set(tainted_val.tag.labels),
+            trust_level=tainted_val.tag.trust_level,
+            timestamp=time.time(),
+            hop_count=tainted_val.tag.hop_count + 1,
+            hmac_signature="",
+        )
+        new_tag.hmac_signature = new_tag.compute_digest(self.secret_key)
+        return TaintedValue(value=sliced_val, tag=new_tag)
+
+    def propagate_transform(
+        self,
+        inputs: Sequence[Union[TaintedValue, Any]],
+        transform_fn: Callable[[List[Any]], Any],
+        source_id: str = "transform",
+    ) -> TaintedValue:
+        """Apply functional transformation over multiple inputs, monotonically accumulating taint."""
+        combined_labels: Set[TaintLabel] = set()
+        trust_levels: List[TrustLevel] = []
+        hop_counts: List[int] = [0]
+        raw_inputs: List[Any] = []
+
+        for item in inputs:
+            if isinstance(item, TaintedValue):
+                combined_labels.update(item.tag.labels)
+                trust_levels.append(item.tag.trust_level)
+                hop_counts.append(item.tag.hop_count)
+                raw_inputs.append(item.value)
+            else:
+                raw_inputs.append(item)
+
+        output_val = transform_fn(raw_inputs)
+        derived_trust = min(trust_levels, key=lambda t: t.value) if trust_levels else TrustLevel.PUBLIC_UNTRUSTED
+        derived_hop = max(hop_counts) + 1
+
+        new_tag = CryptographicTaintTag(
+            source_id=source_id,
+            labels=combined_labels,
+            trust_level=derived_trust,
+            timestamp=time.time(),
+            hop_count=derived_hop,
+            hmac_signature="",
+        )
+        new_tag.hmac_signature = new_tag.compute_digest(self.secret_key)
+        return TaintedValue(value=output_val, tag=new_tag)
+
+    def declassify(
+        self,
+        tainted_val: TaintedValue,
+        labels_to_remove: Sequence[TaintLabel],
+        elevate_trust: Optional[TrustLevel] = None,
+        authorized_by: str = "security_officer",
+        reason: str = "verified_clean_after_sanitization",
+        sanitize_fn: Optional[Callable[[Any], Any]] = None,
+    ) -> TaintedValue:
+        """Explicitly declassify a tainted value through an audited boundary."""
+        cleaned_value = sanitize_fn(tainted_val.value) if sanitize_fn else tainted_val.value
+        remaining_labels = set(tainted_val.tag.labels) - set(labels_to_remove)
+        new_trust = elevate_trust or tainted_val.tag.trust_level
+
+        new_tag = CryptographicTaintTag(
+            source_id=f"declassified:{tainted_val.tag.source_id}",
+            labels=remaining_labels,
+            trust_level=new_trust,
+            timestamp=time.time(),
+            hop_count=tainted_val.tag.hop_count + 1,
+            hmac_signature="",
+        )
+        new_tag.hmac_signature = new_tag.compute_digest(self.secret_key)
+
+        self._record_audit("DECLASSIFICATION", {
+            "source_id": tainted_val.tag.source_id,
+            "removed_labels": [l.value for l in labels_to_remove],
+            "authorized_by": authorized_by,
+            "reason": reason,
+        })
+
+        return TaintedValue(value=cleaned_value, tag=new_tag)

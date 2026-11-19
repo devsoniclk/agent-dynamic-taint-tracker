@@ -1,0 +1,180 @@
+"""Unit tests for AgentTaintMCPServer (FastMCP JSON-RPC)."""
+
+import json
+import pytest
+from agent_dynamic_taint_tracker.mcp_server import AgentTaintMCPServer
+from agent_dynamic_taint_tracker.models import BreakerState, SinkType, TaintLabel, TrustLevel
+
+
+def test_mcp_initialize():
+    server = AgentTaintMCPServer()
+    resp = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {},
+    })
+    assert resp["id"] == 1
+    assert "result" in resp
+    assert resp["result"]["serverInfo"]["name"] == "agent-dynamic-taint-tracker"
+
+
+def test_mcp_tools_list():
+    server = AgentTaintMCPServer()
+    resp = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/list",
+        "params": {},
+    })
+    tools = resp["result"]["tools"]
+    tool_names = [t["name"] for t in tools]
+    assert "taint_tag" in tool_names
+    assert "taint_verify" in tool_names
+    assert "taint_check_sink" in tool_names
+    assert "taint_circuit_status" in tool_names
+    assert "taint_create_snapshot" in tool_names
+    assert "taint_rollback" in tool_names
+    assert "taint_threat_catalog" in tool_names
+
+
+def test_mcp_tool_calls_tag_and_verify():
+    server = AgentTaintMCPServer()
+
+    # Call taint_tag
+    resp_tag = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+            "name": "taint_tag",
+            "arguments": {
+                "value": "secret_api_key",
+                "labels": ["SECRET_CREDENTIAL"],
+                "trust_level": 3,
+                "source_id": "test_src",
+            },
+        },
+    })
+    assert "result" in resp_tag
+    content = json.loads(resp_tag["result"]["content"][0]["text"])
+    assert content["value"] == "secret_api_key"
+    tag_data = content["tag"]
+    assert tag_data["trust_level"] == 3
+
+    # Call taint_verify
+    resp_verify = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "tools/call",
+        "params": {
+            "name": "taint_verify",
+            "arguments": {
+                "value": "secret_api_key",
+                "tag": tag_data,
+            },
+        },
+    })
+    content_verify = json.loads(resp_verify["result"]["content"][0]["text"])
+    assert content_verify["valid"] is True
+
+
+def test_mcp_tool_check_sink():
+    server = AgentTaintMCPServer()
+
+    # Check shell sink with untrusted ingress
+    resp = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "tools/call",
+        "params": {
+            "name": "taint_check_sink",
+            "arguments": {
+                "sink_type": "SHELL_EXECUTION",
+                "value": "rm -rf /",
+                "labels": ["UNTRUSTED_INGRESS"],
+                "trust_level": 0,
+            },
+        },
+    })
+    content = json.loads(resp["result"]["content"][0]["text"])
+    assert content["allowed"] is False
+    assert content["violation"] is not None
+
+
+def test_mcp_snapshot_and_rollback_and_status():
+    server = AgentTaintMCPServer()
+
+    # Snapshot
+    resp_snap = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "tools/call",
+        "params": {
+            "name": "taint_create_snapshot",
+            "arguments": {
+                "context_id": "conv_99",
+                "memory_state": {"session_active": True, "token": "xyz"},
+            },
+        },
+    })
+    content_snap = json.loads(resp_snap["result"]["content"][0]["text"])
+    assert content_snap["context_id"] == "conv_99"
+
+    # Status
+    resp_status = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "tools/call",
+        "params": {
+            "name": "taint_circuit_status",
+            "arguments": {},
+        },
+    })
+    content_status = json.loads(resp_status["result"]["content"][0]["text"])
+    assert content_status["state"] == "CLEAN"
+    assert content_status["active_context"] == "conv_99"
+
+    # Rollback
+    resp_rb = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 8,
+        "method": "tools/call",
+        "params": {
+            "name": "taint_rollback",
+            "arguments": {"context_id": "conv_99"},
+        },
+    })
+    content_rb = json.loads(resp_rb["result"]["content"][0]["text"])
+    assert content_rb["status"] == "rolled_back"
+    assert content_rb["restored_memory"]["token"] == "xyz"
+
+
+def test_mcp_threat_catalog_tool():
+    server = AgentTaintMCPServer()
+    resp = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 9,
+        "method": "tools/call",
+        "params": {
+            "name": "taint_threat_catalog",
+            "arguments": {"threat_id": "DTT-001"},
+        },
+    })
+    content = json.loads(resp["result"]["content"][0]["text"])
+    assert "DTT-001" in content
+    assert content["DTT-001"]["cvss"] == 9.8
+
+
+def test_mcp_unknown_method_and_tool():
+    server = AgentTaintMCPServer()
+    resp_meth = server.handle_request({"jsonrpc": "2.0", "id": 10, "method": "unknown_method"})
+    assert "error" in resp_meth
+
+    resp_tool = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 11,
+        "method": "tools/call",
+        "params": {"name": "invalid_tool", "arguments": {}},
+    })
+    assert "error" in resp_tool
