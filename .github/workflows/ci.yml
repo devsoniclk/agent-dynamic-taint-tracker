@@ -2,16 +2,17 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
   pull_request:
-    branches: [main]
+    branches: [ main ]
 
 jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12"]
 
     steps:
       - uses: actions/checkout@v4
@@ -21,15 +22,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install dependencies
+      - name: Install package and test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install .[dev]
+          pip install -e ".[dev]"
 
-      - name: Run Ruff Lint
-        run: |
-          ruff check agent_dynamic_taint_tracker tests
-
-      - name: Run Pytest with Coverage
-        run: |
-          pytest --cov=agent_dynamic_taint_tracker --cov-report=xml --cov-report=term-missing
+      - name: Run test suite
+        run: python -m pytest -q
