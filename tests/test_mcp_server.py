@@ -208,3 +208,9 @@ def test_mcp_notifications_get_no_response():
     replies = [json.loads(line) for line in stdout.getvalue().splitlines()]
     assert [reply["id"] for reply in replies] == [1, 2]
     assert all("error" not in reply for reply in replies)
+
+
+def test_mcp_ping_returns_empty_result():
+    server = AgentTaintMCPServer()
+    resp = server.handle_request({"jsonrpc": "2.0", "id": 7, "method": "ping"})
+    assert resp == {"jsonrpc": "2.0", "id": 7, "result": {}}
