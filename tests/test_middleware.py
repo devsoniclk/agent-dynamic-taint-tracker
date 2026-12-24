@@ -188,3 +188,25 @@ def test_intercept_sink_call_blocks_tampered_tags():
     # Tags this engine signed still go through
     allowed, violation = mw.intercept_sink_call("run_command", {"argv": trusted})
     assert allowed and violation is None
+
+
+def test_eval_sink_runs_the_python_ast_check_on_trusted_code():
+    mw = TaintInterceptionMiddleware()
+    # Options that are not source code are not parsed as Python
+    timeout = mw.engine.tag_value(5, [], TrustLevel.RESTRICTED_SECRET)
+    hostile = [
+        "import os\nos.system('id')",
+        b"__import__('subprocess').run(['sh'])",
+        "def broken(",
+    ]
+    for code in hostile:
+        tagged = mw.engine.tag_value(code, [], TrustLevel.RESTRICTED_SECRET)
+        arguments = {"code": tagged, "timeout": timeout}
+        allowed, violation = mw.intercept_sink_call("eval_python", arguments)
+        assert not allowed, code
+        assert violation.sink_type == SinkType.CODE_EVAL
+        assert "AST verification failed on 'code'" in violation.details
+
+    clean = mw.engine.tag_value("sum(x * x for x in range(10))", [], TrustLevel.RESTRICTED_SECRET)
+    allowed, violation = mw.intercept_sink_call("eval_python", {"code": clean, "timeout": timeout})
+    assert allowed and violation is None
