@@ -55,6 +55,9 @@ class ASTPreconditionValidator:
         "spawnvpe",
         "posix_spawn",
         "posix_spawnp",
+        # asyncio starts processes without importing subprocess
+        "create_subprocess_exec",
+        "create_subprocess_shell",
     }
 
     DANGEROUS_SHELL_PATTERNS: List[re.Pattern] = [
@@ -106,6 +109,11 @@ class ASTPreconditionValidator:
             elif isinstance(node, ast.ImportFrom):
                 if node.level == 0 and self._is_dangerous_module(node.module):
                     issues.append(f"Forbidden module from-import: '{node.module}'")
+                # "from posix import system" makes the call a plain name, which
+                # the attribute check above never sees
+                for alias in node.names:
+                    if alias.name in self.DANGEROUS_ATTRIBUTE_CALLS:
+                        issues.append(f"Forbidden process launcher import: '{alias.name}'")
 
         return len(issues) == 0, issues
 
