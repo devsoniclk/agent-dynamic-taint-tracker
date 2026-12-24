@@ -33,8 +33,18 @@ class AgentTaintMCPServer:
         self.sink_guard = sink_guard or DangerousSinkGuard()
         self.circuit_breaker = circuit_breaker or MemorySanitizerCircuitBreaker()
 
-    def handle_request(self, request: Dict[str, Any]) -> Dict[str, Any]:
-        """Handle incoming JSON-RPC 2.0 MCP protocol requests."""
+    def handle_request(self, request: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Handle incoming JSON-RPC 2.0 MCP protocol requests.
+
+        Notifications, messages without an id such as notifications/initialized,
+        are processed but never answered, as JSON-RPC 2.0 requires.
+        """
+        response = self._dispatch(request)
+        if "id" not in request:
+            return None
+        return response
+
+    def _dispatch(self, request: Dict[str, Any]) -> Dict[str, Any]:
         req_id = request.get("id")
         method = request.get("method")
         params = request.get("params", {})
@@ -245,6 +255,8 @@ class AgentTaintMCPServer:
             try:
                 req = json.loads(line)
                 resp = self.handle_request(req)
+                if resp is None:
+                    continue
                 sys.stdout.write(json.dumps(resp) + "\n")
                 sys.stdout.flush()
             except Exception as e:

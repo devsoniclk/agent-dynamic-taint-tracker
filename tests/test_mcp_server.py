@@ -1,6 +1,9 @@
 """Unit tests for AgentTaintMCPServer (FastMCP JSON-RPC)."""
 
+import io
 import json
+from unittest.mock import patch
+
 import pytest
 from agent_dynamic_taint_tracker.mcp_server import AgentTaintMCPServer
 from agent_dynamic_taint_tracker.models import BreakerState, SinkType, TaintLabel, TrustLevel
@@ -186,3 +189,22 @@ def test_mcp_verify_rejects_a_tag_moved_to_another_value():
     assert server.execute_tool("taint_verify", {"value": "ls", "tag": tagged["tag"]})["valid"]
     moved = server.execute_tool("taint_verify", {"value": "rm -rf /", "tag": tagged["tag"]})
     assert moved["valid"] is False
+
+
+def test_mcp_notifications_get_no_response():
+    server = AgentTaintMCPServer()
+    notification = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    assert server.handle_request(notification) is None
+
+    # Over stdio the client only sees replies to the requests that carry an id
+    lines = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        notification,
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    ]
+    stdin = io.StringIO("".join(json.dumps(line) + "\n" for line in lines))
+    with patch("sys.stdin", stdin), patch("sys.stdout", new_callable=io.StringIO) as stdout:
+        server.run_stdio()
+    replies = [json.loads(line) for line in stdout.getvalue().splitlines()]
+    assert [reply["id"] for reply in replies] == [1, 2]
+    assert all("error" not in reply for reply in replies)
