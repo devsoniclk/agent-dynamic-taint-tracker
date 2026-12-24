@@ -108,34 +108,27 @@ class DynamicTaintEngine:
         - TrustLevel: min(TrustLevel_A, TrustLevel_B) (bounded by least-trusted component)
         - Hop Count: max(Hop_A, Hop_B) + 1
         """
-        for val in (val_a, val_b):
-            if isinstance(val, TaintedValue):
-                self._require_valid(val)
-        tag_a = val_a.tag if isinstance(val_a, TaintedValue) else None
-        tag_b = val_b.tag if isinstance(val_b, TaintedValue) else None
-
-        raw_a = val_a.value if isinstance(val_a, TaintedValue) else val_a
-        raw_b = val_b.value if isinstance(val_b, TaintedValue) else val_b
-        if type(raw_a) is type(raw_b) and isinstance(raw_a, _SEQUENCE_TYPES):
-            concatenated_value = raw_a + raw_b
-        else:
-            concatenated_value = f"{raw_a}{raw_b}"
-
         combined_labels: Set[TaintLabel] = set()
         trust_levels: List[TrustLevel] = []
         hop_counts: List[int] = [0]
         sources: List[str] = []
 
-        if tag_a:
-            combined_labels.update(tag_a.labels)
-            trust_levels.append(tag_a.trust_level)
-            hop_counts.append(tag_a.hop_count)
-            sources.append(tag_a.source_id)
-        if tag_b:
-            combined_labels.update(tag_b.labels)
-            trust_levels.append(tag_b.trust_level)
-            hop_counts.append(tag_b.hop_count)
-            sources.append(tag_b.source_id)
+        for val in (val_a, val_b):
+            if isinstance(val, TaintedValue):
+                sources.append(val.tag.source_id)
+            # Lists and tuples being merged may carry tainted items of their own
+            for part in iter_tainted(val):
+                self._require_valid(part)
+                combined_labels.update(part.tag.labels)
+                trust_levels.append(part.tag.trust_level)
+                hop_counts.append(part.tag.hop_count)
+
+        raw_a = unwrap_tainted(val_a)
+        raw_b = unwrap_tainted(val_b)
+        if type(raw_a) is type(raw_b) and isinstance(raw_a, _SEQUENCE_TYPES):
+            concatenated_value = raw_a + raw_b
+        else:
+            concatenated_value = f"{raw_a}{raw_b}"
 
         derived_trust = min(trust_levels, key=lambda t: t.value) if trust_levels else TrustLevel.PUBLIC_UNTRUSTED
         derived_hop = max(hop_counts) + 1

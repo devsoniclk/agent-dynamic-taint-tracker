@@ -256,3 +256,20 @@ def test_propagate_transform_passes_untainted_inputs_through():
     wrapped = engine.propagate_transform([point_type(secret, 2)], lambda args: args[0])
     assert wrapped.value == point_type("s", 2)
     assert wrapped.labels == {TaintLabel.SECRET_CREDENTIAL}
+
+
+def test_propagate_concat_keeps_taint_of_items_inside_collections():
+    engine = DynamicTaintEngine()
+    hostile = engine.tag_value(
+        "; rm -rf /", [TaintLabel.UNTRUSTED_INGRESS], TrustLevel.PUBLIC_UNTRUSTED
+    )
+    trusted = engine.tag_value(["ls"], [], TrustLevel.INTERNAL_BENIGN)
+
+    merged = engine.propagate_concat(trusted, [hostile])
+    assert merged.value == ["ls", "; rm -rf /"]
+    assert merged.labels == {TaintLabel.UNTRUSTED_INGRESS}
+    assert merged.trust_level == TrustLevel.PUBLIC_UNTRUSTED
+
+    text = engine.propagate_concat("args: ", [hostile])
+    assert text.value == "args: ['; rm -rf /']"
+    assert text.labels == {TaintLabel.UNTRUSTED_INGRESS}
