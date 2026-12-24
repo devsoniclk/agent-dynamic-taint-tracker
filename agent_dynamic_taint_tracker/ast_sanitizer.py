@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 
 class ASTPreconditionValidator:
@@ -69,8 +69,11 @@ class ASTPreconditionValidator:
         re.compile(r">\s*/dev/sd[a-z]"),
     ]
 
-    def validate_python_ast(self, code_str: str) -> Tuple[bool, List[str]]:
-        """Parse and inspect Python code for hazardous AST constructs."""
+    def validate_python_ast(self, code_str: Union[str, bytes]) -> Tuple[bool, List[str]]:
+        """Parse and inspect Python code for hazardous AST constructs.
+
+        Bytes are decoded by the parser itself, following any coding declaration.
+        """
         issues: List[str] = []
         try:
             tree = ast.parse(code_str)
