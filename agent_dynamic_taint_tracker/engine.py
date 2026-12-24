@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import os
 import secrets
 import time
@@ -14,6 +15,7 @@ from .models import (
     TaintIntegrityError,
     TaintLabel,
     TrustLevel,
+    fingerprint_value,
 )
 
 # Values that keep their own type when sliced or concatenated with one another.
@@ -34,6 +36,11 @@ class DynamicTaintEngine:
             "event_type": event_type,
             "details": details,
         })
+
+    def _sign(self, tag: CryptographicTaintTag, value: Any) -> None:
+        """Bind the tag to its value and sign every field with the engine key."""
+        tag.value_digest = fingerprint_value(value)
+        tag.hmac_signature = tag.compute_digest(self.secret_key)
 
     def tag_value(
         self,
@@ -56,7 +63,7 @@ class DynamicTaintEngine:
             hop_count=hop_count,
             hmac_signature="",
         )
-        tag.hmac_signature = tag.compute_digest(self.secret_key)
+        self._sign(tag, value)
 
         tainted = TaintedValue(value=value, tag=tag)
         self._record_audit("TAG_CREATED", {
@@ -68,7 +75,9 @@ class DynamicTaintEngine:
 
     def verify_tag(self, tainted_val: TaintedValue) -> bool:
         """Verify the cryptographic HMAC authenticity of a tainted value."""
-        is_valid = tainted_val.tag.verify_integrity(self.secret_key)
+        is_valid = tainted_val.tag.verify_integrity(self.secret_key) and hmac.compare_digest(
+            tainted_val.tag.value_digest, fingerprint_value(tainted_val.value)
+        )
         if not is_valid:
             self._record_audit("SIGNATURE_VERIFICATION_FAILED", {
                 "source_id": tainted_val.tag.source_id,
@@ -138,7 +147,7 @@ class DynamicTaintEngine:
             hop_count=derived_hop,
             hmac_signature="",
         )
-        new_tag.hmac_signature = new_tag.compute_digest(self.secret_key)
+        self._sign(new_tag, concatenated_value)
 
         return TaintedValue(value=concatenated_value, tag=new_tag)
 
@@ -165,7 +174,7 @@ class DynamicTaintEngine:
             hop_count=tainted_val.tag.hop_count + 1,
             hmac_signature="",
         )
-        new_tag.hmac_signature = new_tag.compute_digest(self.secret_key)
+        self._sign(new_tag, sliced_val)
         return TaintedValue(value=sliced_val, tag=new_tag)
 
     def propagate_transform(
@@ -202,7 +211,7 @@ class DynamicTaintEngine:
             hop_count=derived_hop,
             hmac_signature="",
         )
-        new_tag.hmac_signature = new_tag.compute_digest(self.secret_key)
+        self._sign(new_tag, output_val)
         return TaintedValue(value=output_val, tag=new_tag)
 
     def declassify(
@@ -228,7 +237,7 @@ class DynamicTaintEngine:
             hop_count=tainted_val.tag.hop_count + 1,
             hmac_signature="",
         )
-        new_tag.hmac_signature = new_tag.compute_digest(self.secret_key)
+        self._sign(new_tag, cleaned_value)
 
         self._record_audit("DECLASSIFICATION", {
             "source_id": tainted_val.tag.source_id,
