@@ -264,12 +264,20 @@ class AgentTaintMCPServer:
         raise ValueError(f"Unknown tool: {tool_name}")
 
     def run_stdio(self) -> None:
-        """Run standard I/O JSON-RPC 2.0 loop."""
-        for line in sys.stdin:
-            line = line.strip()
+        """Run standard I/O JSON-RPC 2.0 loop.
+
+        MCP stdio messages are UTF-8, so the raw bytes are decoded here rather
+        than with the locale encoding, and a line that is not UTF-8 gets a
+        parse error instead of ending the loop.
+        """
+        stdin = getattr(sys.stdin, "buffer", sys.stdin)
+        for raw_line in stdin:
+            line = raw_line.strip()
             if not line:
                 continue
             try:
+                if isinstance(line, bytes):
+                    line = line.decode("utf-8")
                 req = json.loads(line)
             except ValueError as e:
                 resp: Optional[Dict[str, Any]] = self._error(None, -32700, f"Parse error: {e}")
