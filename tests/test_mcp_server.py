@@ -214,3 +214,16 @@ def test_mcp_ping_returns_empty_result():
     server = AgentTaintMCPServer()
     resp = server.handle_request({"jsonrpc": "2.0", "id": 7, "method": "ping"})
     assert resp == {"jsonrpc": "2.0", "id": 7, "result": {}}
+
+
+def test_mcp_threat_catalog_rejects_unknown_threat_id():
+    server = AgentTaintMCPServer()
+    resp = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 30,
+        "method": "tools/call",
+        "params": {"name": "taint_threat_catalog", "arguments": {"threat_id": "DTT-999"}},
+    })
+    assert "result" not in resp
+    assert resp["error"]["code"] == -32000
+    assert "DTT-999" in resp["error"]["message"]

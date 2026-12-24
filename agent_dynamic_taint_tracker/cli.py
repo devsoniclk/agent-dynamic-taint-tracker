@@ -55,7 +55,11 @@ def status() -> None:
 
 
 @main.command()
-@click.option("--threat-id", help="Filter by specific CVSS threat ID (e.g., DTT-001)")
+@click.option(
+    "--threat-id",
+    type=click.Choice(list(THREAT_CATALOG)),
+    help="Filter by specific CVSS threat ID (e.g., DTT-001)",
+)
 def threats(threat_id: Optional[str]) -> None:
     """Display CVSS v3.1 threat catalog and defense matrix."""
     table = Table(title="[bold red]CVSS v3.1 Dynamic Taint Threat Matrix[/bold red]")
