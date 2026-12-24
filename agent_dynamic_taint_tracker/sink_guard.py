@@ -8,11 +8,11 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from .models import (
     SinkPolicy,
     SinkType,
-    TaintedValue,
     TaintLabel,
     TrustLevel,
     ViolationAction,
     ViolationReport,
+    iter_tainted,
 )
 
 
@@ -119,9 +119,11 @@ class DangerousSinkGuard:
         actual_labels: Set[TaintLabel] = set()
         actual_trust = TrustLevel.INTERNAL_BENIGN
 
-        if isinstance(value, TaintedValue):
-            actual_labels = value.tag.labels
-            actual_trust = value.tag.trust_level
+        # Taint must survive being wrapped in containers such as argv lists or kwargs dicts
+        tainted_parts = list(iter_tainted(value))
+        if tainted_parts:
+            actual_labels = set().union(*(part.tag.labels for part in tainted_parts))
+            actual_trust = min(part.tag.trust_level for part in tainted_parts)
 
         # Check for forbidden taint labels
         intersected_labels = actual_labels.intersection(policy.forbidden_labels)
