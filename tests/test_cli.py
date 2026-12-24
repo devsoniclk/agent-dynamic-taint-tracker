@@ -63,3 +63,20 @@ def test_cli_audit():
     result = runner.invoke(main, ["audit"])
     assert result.exit_code == 0
     assert "30/30 Security Gates Passed" in result.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--label", "NOT_A_LABEL"],
+        ["--trust", "9"],
+        ["--trust", "-1"],
+    ],
+)
+def test_cli_evaluate_rejects_invalid_label_and_trust(args):
+    runner = CliRunner()
+    result = runner.invoke(main, ["evaluate", "--sink", "SHELL_EXECUTION", *args])
+    # A usage error, not an unhandled ValueError traceback
+    assert result.exit_code == 2
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "Invalid value" in result.output

@@ -79,8 +79,14 @@ def threats(threat_id: Optional[str]) -> None:
 
 @main.command()
 @click.option("--sink", type=click.Choice([s.value for s in SinkType]), required=True, help="Target sink type")
-@click.option("--label", "-l", multiple=True, help="Taint labels (e.g., UNTRUSTED_INGRESS, SECRET_CREDENTIAL)")
-@click.option("--trust", type=int, default=0, help="Trust level (0 to 3)")
+@click.option(
+    "--label",
+    "-l",
+    multiple=True,
+    type=click.Choice([lbl.value for lbl in TaintLabel]),
+    help="Taint labels (e.g., UNTRUSTED_INGRESS, SECRET_CREDENTIAL)",
+)
+@click.option("--trust", type=click.IntRange(0, 3), default=0, help="Trust level (0 to 3)")
 @click.option("--value", default="sample payload", help="Value payload to evaluate")
 def evaluate(sink: str, label: list, trust: int, value: str) -> None:
     """Evaluate whether a payload is permitted into the chosen sink."""
