@@ -245,7 +245,9 @@ class AgentTaintMCPServer:
         elif tool_name == "taint_threat_catalog":
             tid = args.get("threat_id")
             if tid:
-                return {tid: THREAT_CATALOG.get(tid, {})}
+                if tid not in THREAT_CATALOG:
+                    raise ValueError(f"Unknown threat id: {tid}")
+                return {tid: THREAT_CATALOG[tid]}
             return THREAT_CATALOG
 
         raise ValueError(f"Unknown tool: {tool_name}")

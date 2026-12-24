@@ -80,3 +80,11 @@ def test_cli_evaluate_rejects_invalid_label_and_trust(args):
     assert result.exit_code == 2
     assert result.exception is None or isinstance(result.exception, SystemExit)
     assert "Invalid value" in result.output
+
+
+def test_cli_threats_rejects_unknown_threat_id():
+    runner = CliRunner()
+    result = runner.invoke(main, ["threats", "--threat-id", "DTT-999"])
+    # An unknown id is a usage error, not an empty table with exit status 0
+    assert result.exit_code == 2
+    assert "Invalid value for '--threat-id'" in result.output
