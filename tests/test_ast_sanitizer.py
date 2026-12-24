@@ -137,3 +137,25 @@ def test_shell_pattern_scan_stays_fast_on_unclosed_substitutions():
     assert not valid
     # Lazy .*? patterns rescanned the rest of the input from every $( and took seconds
     assert time.perf_counter() - started < 2.0
+
+
+def test_source_the_parser_rejects_with_value_error_is_reported(monkeypatch):
+    # Python 3.10 raises ValueError for null bytes; stub the parser so
+    # the test behaves the same on every version
+    import types
+
+    from agent_dynamic_taint_tracker import ast_sanitizer
+
+    def reject(*args, **kwargs):
+        raise ValueError("source code string cannot contain null bytes")
+
+    monkeypatch.setattr(ast_sanitizer, "ast", types.SimpleNamespace(parse=reject))
+    valid, issues = ASTPreconditionValidator().validate_python_ast("import os\x00")
+    assert not valid
+    assert issues == ["Invalid source code: source code string cannot contain null bytes"]
+
+
+def test_source_with_null_bytes_is_rejected():
+    valid, issues = ASTPreconditionValidator().validate_python_ast("x = 1\x00\nimport os")
+    assert not valid
+    assert issues

@@ -238,3 +238,21 @@ def test_sink_without_a_policy_still_reports_blocked_calls():
     assert not allowed
     assert "failed HMAC verification" in violation.details
     assert len(guard.violations_log) == 2
+
+
+def test_eval_sink_blocks_code_the_parser_rejects_with_value_error(monkeypatch):
+    # Python 3.10 raises ValueError for null bytes; stub the parser so
+    # the test behaves the same on every version
+    import types
+
+    from agent_dynamic_taint_tracker import ast_sanitizer
+
+    def reject(*args, **kwargs):
+        raise ValueError("source code string cannot contain null bytes")
+
+    mw = TaintInterceptionMiddleware()
+    code = mw.engine.tag_value("import os\x00", [], TrustLevel.RESTRICTED_SECRET)
+    monkeypatch.setattr(ast_sanitizer, "ast", types.SimpleNamespace(parse=reject))
+    allowed, violation = mw.intercept_sink_call("eval_python", {"code": code})
+    assert not allowed
+    assert "null bytes" in violation.details

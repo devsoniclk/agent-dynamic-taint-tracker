@@ -75,6 +75,10 @@ class ASTPreconditionValidator:
             tree = ast.parse(code_str)
         except SyntaxError as e:
             return False, [f"SyntaxError in code AST: {e}"]
+        except ValueError as e:
+            # Python 3.10 raises ValueError, not SyntaxError, for source
+            # holding null bytes
+            return False, [f"Invalid source code: {e}"]
 
         for node in ast.walk(tree):
             # Check function calls
