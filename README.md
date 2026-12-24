@@ -37,7 +37,7 @@
    - Structural AST syntax inspection detecting dangerous builtins (`eval`, `exec`, `__import__`), hazardous module imports (`subprocess`, `pty`, `socket`), and destructive shell patterns.
 
 6. **FastMCP Model Context Protocol (MCP) Server & CLI:**
-   - Full stdio JSON-RPC 2.0 MCP server exposing 6 production tools: `taint_tag_value`, `taint_verify_tag`, `taint_evaluate_sink`, `taint_trip_circuit_breaker`, `taint_rollback_memory`, and `taint_get_threat_catalog`.
+   - Full stdio JSON-RPC 2.0 MCP server exposing 7 tools: `taint_tag`, `taint_verify`, `taint_check_sink`, `taint_circuit_status`, `taint_create_snapshot`, `taint_rollback`, and `taint_threat_catalog`.
    - Rich interactive CLI with formatted terminal tables, threat catalog inspection, and evaluation harnesses.
 
 ---
@@ -167,11 +167,11 @@ memory_state = {"user_id": 42, "role": "admin", "chat_history": ["Hello"]}
 fingerprint = breaker.create_snapshot("session_001", memory_state)
 
 # 2. Observe high-severity taint injection
-breaker.observe_taint([TaintLabel.PROMPT_INJECTION, TaintLabel.CODE_EXEC_PAYLOAD])
+breaker.record_taint([TaintLabel.PROMPT_INJECTION, TaintLabel.CODE_EXEC_PAYLOAD])
 print(breaker.state.name)  # TAINT_QUARANTINED
 
 # 3. Rollback context to golden snapshot
-restored_memory = breaker.rollback_to_snapshot("session_001")
+restored_memory = breaker.rollback_to_golden("session_001")
 assert restored_memory == memory_state
 ```
 
@@ -186,12 +186,13 @@ agent-taint mcp
 ```
 
 ### Registered Tools
-- `taint_tag_value`: Attach cryptographically signed taint tags to values.
-- `taint_verify_tag`: Validate tag HMAC integrity.
-- `taint_evaluate_sink`: Check if data is allowed to flow into a target sink.
-- `taint_trip_circuit_breaker`: Observe taint labels and trip breaker states.
-- `taint_rollback_memory`: Restore memory state to a pre-contamination golden snapshot.
-- `taint_get_threat_catalog`: Query the full DTT threat catalog and CVSS vectors.
+- `taint_tag`: Attach cryptographically signed taint tags to values.
+- `taint_verify`: Validate tag HMAC integrity.
+- `taint_check_sink`: Check if data is allowed to flow into a target sink.
+- `taint_circuit_status`: Report the circuit breaker state, taint score and attenuation flag.
+- `taint_create_snapshot`: Capture a clean golden snapshot of agent working memory.
+- `taint_rollback`: Restore memory state to a pre-contamination golden snapshot.
+- `taint_threat_catalog`: Query the full DTT threat catalog and CVSS vectors.
 
 ---
 
