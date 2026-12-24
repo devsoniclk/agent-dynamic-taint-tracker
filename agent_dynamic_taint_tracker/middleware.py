@@ -157,8 +157,8 @@ class TaintInterceptionMiddleware:
             raw_val = unwrap_tainted(arg_val)
             cmd_str = raw_val if isinstance(raw_val, str) else str(raw_val)
             if sink_type == SinkType.SHELL_EXECUTION:
-                safe_cmd, issues = self.ast_validator.validate_shell_command(cmd_str)
-                if not safe_cmd:
+                issues = self._shell_issues(raw_val, cmd_str)
+                if issues:
                     return False, self._pattern_violation(sink_type, arg_name, arg_val, issues)
 
             # Source code bound for eval must also pass the Python AST check, however
@@ -173,6 +173,20 @@ class TaintInterceptionMiddleware:
                     return False, self._pattern_violation(sink_type, arg_name, arg_val, issues)
 
         return True, None
+
+    def _shell_issues(self, raw_val: Any, cmd_str: str) -> List[str]:
+        """Return the shell patterns found in an argument.
+
+        str() of an argv list, dict or bytes value escapes newlines and tabs, so
+        "ls;\\nrm -rf /" would slip past the patterns once inside a list. Each
+        string held in the argument is therefore checked on its own as well.
+        """
+        texts = [cmd_str] if isinstance(raw_val, str) else [cmd_str, *_iter_text(raw_val)]
+        issues: List[str] = []
+        for text in texts:
+            _, found = self.ast_validator.validate_shell_command(text)
+            issues.extend(issue for issue in found if issue not in issues)
+        return issues
 
     def _policy_terms(self, sink_type: SinkType) -> Tuple[TrustLevel, ViolationAction]:
         """Return the required trust and action for a sink, blocking when no policy is set."""
