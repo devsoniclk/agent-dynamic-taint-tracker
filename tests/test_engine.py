@@ -219,3 +219,40 @@ def test_tag_signature_is_bound_to_the_value():
     for value in (b"raw", ["a", 1], {"k": "v"}, 42):
         tagged = engine.tag_value(value, [TaintLabel.PII_DATA])
         assert engine.verify_tag(tagged)
+
+
+def test_propagate_transform_collects_taint_from_nested_inputs():
+    engine = DynamicTaintEngine()
+    query = engine.tag_value("q", [TaintLabel.UNTRUSTED_INGRESS], TrustLevel.PUBLIC_UNTRUSTED)
+    token = engine.tag_value("t", [TaintLabel.SECRET_CREDENTIAL], TrustLevel.RESTRICTED_SECRET)
+    trusted = engine.tag_value("ok", [], TrustLevel.CONFIDENTIAL)
+
+    joined = engine.propagate_transform(
+        [",", [query, "plain", {"auth": token}]],
+        lambda args: args[0].join(
+            item if isinstance(item, str) else item["auth"] for item in args[1]
+        ),
+    )
+    assert joined.value == "q,plain,t"
+    assert joined.labels == {TaintLabel.UNTRUSTED_INGRESS, TaintLabel.SECRET_CREDENTIAL}
+    assert joined.trust_level == TrustLevel.PUBLIC_UNTRUSTED
+
+    counted = engine.propagate_transform([(trusted, query)], lambda args: len(args[0]))
+    assert counted.value == 2
+    assert counted.trust_level == TrustLevel.PUBLIC_UNTRUSTED
+    assert counted.labels == {TaintLabel.UNTRUSTED_INGRESS}
+
+
+def test_propagate_transform_passes_untainted_inputs_through():
+    from collections import namedtuple
+
+    engine = DynamicTaintEngine()
+    point_type = namedtuple("Point", "x y")
+    point = point_type(1, 2)
+    result = engine.propagate_transform([point], lambda args: args[0])
+    assert result.value is point
+
+    secret = engine.tag_value("s", [TaintLabel.SECRET_CREDENTIAL])
+    wrapped = engine.propagate_transform([point_type(secret, 2)], lambda args: args[0])
+    assert wrapped.value == point_type("s", 2)
+    assert wrapped.labels == {TaintLabel.SECRET_CREDENTIAL}

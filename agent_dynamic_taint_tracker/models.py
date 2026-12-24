@@ -164,6 +164,39 @@ def iter_tainted(value: Any) -> Iterator[TaintedValue]:
             stack.extend(item)
 
 
+def unwrap_tainted(value: Any, _memo: Optional[Dict[int, Any]] = None) -> Any:
+    """Return value with every nested TaintedValue replaced by its raw value.
+
+    Values with nothing tainted inside are returned as they are, so callers keep
+    the same object.
+    """
+    if _memo is None and next(iter_tainted(value), None) is None:
+        return value
+    memo: Dict[int, Any] = {} if _memo is None else _memo
+    if isinstance(value, TaintedValue):
+        return unwrap_tainted(value.value, memo)
+    if not isinstance(value, (list, tuple, set, frozenset, dict)):
+        return value
+    if id(value) in memo:
+        return memo[id(value)]
+    if isinstance(value, list):
+        result: Any = []
+        memo[id(value)] = result
+        result.extend(unwrap_tainted(item, memo) for item in value)
+    elif isinstance(value, dict):
+        result = {}
+        memo[id(value)] = result
+        for key, item in value.items():
+            result[unwrap_tainted(key, memo)] = unwrap_tainted(item, memo)
+    else:
+        items = [unwrap_tainted(item, memo) for item in value]
+        # Named tuples take their fields as separate arguments
+        make = getattr(type(value), "_make", None)
+        result = make(items) if make is not None else type(value)(items)
+        memo[id(value)] = result
+    return result
+
+
 @dataclass
 class SinkPolicy:
     """Policy rules governing access to a particular execution sink."""

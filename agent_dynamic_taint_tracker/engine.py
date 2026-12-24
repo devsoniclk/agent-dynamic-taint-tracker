@@ -16,6 +16,8 @@ from .models import (
     TaintLabel,
     TrustLevel,
     fingerprint_value,
+    iter_tainted,
+    unwrap_tainted,
 )
 
 # Values that keep their own type when sliced or concatenated with one another.
@@ -190,14 +192,13 @@ class DynamicTaintEngine:
         raw_inputs: List[Any] = []
 
         for item in inputs:
-            if isinstance(item, TaintedValue):
-                self._require_valid(item)
-                combined_labels.update(item.tag.labels)
-                trust_levels.append(item.tag.trust_level)
-                hop_counts.append(item.tag.hop_count)
-                raw_inputs.append(item.value)
-            else:
-                raw_inputs.append(item)
+            # Inputs may hold tainted values inside lists or dicts, e.g. items to join
+            for part in iter_tainted(item):
+                self._require_valid(part)
+                combined_labels.update(part.tag.labels)
+                trust_levels.append(part.tag.trust_level)
+                hop_counts.append(part.tag.hop_count)
+            raw_inputs.append(unwrap_tainted(item))
 
         output_val = transform_fn(raw_inputs)
         derived_trust = min(trust_levels, key=lambda t: t.value) if trust_levels else TrustLevel.PUBLIC_UNTRUSTED
