@@ -283,3 +283,29 @@ def test_verify_tag_rejects_malformed_signatures(forged):
     tagged = engine.tag_value("ls", trust_level=TrustLevel.RESTRICTED_SECRET)
     tagged.tag.hmac_signature = forged
     assert engine.verify_tag(tagged) is False
+
+
+def test_transform_inputs_keep_their_list_and_dict_subclasses():
+    from collections import OrderedDict, defaultdict
+
+    class Argv(list):
+        pass
+
+    engine = DynamicTaintEngine()
+    secret = engine.tag_value("token", [TaintLabel.SECRET_CREDENTIAL], TrustLevel.CONFIDENTIAL)
+    counts = defaultdict(int, {"seen": secret})
+    ordered = OrderedDict([("b", secret), ("a", "plain")])
+    argv = Argv(["curl", secret])
+
+    def inspect(raw):
+        grouped, ordering, command = raw
+        return (type(grouped).__name__, grouped["missing"], type(ordering).__name__,
+                list(ordering), type(command).__name__, list(command))
+
+    result = engine.propagate_transform([counts, ordered, argv], inspect)
+    assert result.value == (
+        "defaultdict", 0, "OrderedDict", ["b", "a"], "Argv", ["curl", "token"],
+    )
+    assert result.labels == {TaintLabel.SECRET_CREDENTIAL}
+    # The caller's containers are left as they were
+    assert counts["seen"] is secret and "missing" not in counts

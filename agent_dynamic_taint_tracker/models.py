@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import time
@@ -170,6 +171,19 @@ def iter_tainted(value: Any) -> Iterator[TaintedValue]:
             stack.extend(item)
 
 
+def _empty_like(value: Any) -> Any:
+    """Return an empty list or dict of the same type as value.
+
+    Subclasses such as OrderedDict or defaultdict are copied and cleared, so they
+    keep their type and settings like the default factory.
+    """
+    if type(value) in (list, dict):
+        return type(value)()
+    result = copy.copy(value)
+    result.clear()
+    return result
+
+
 def unwrap_tainted(value: Any, _memo: Optional[Dict[int, Any]] = None) -> Any:
     """Return value with every nested TaintedValue replaced by its raw value.
 
@@ -186,11 +200,11 @@ def unwrap_tainted(value: Any, _memo: Optional[Dict[int, Any]] = None) -> Any:
     if id(value) in memo:
         return memo[id(value)]
     if isinstance(value, list):
-        result: Any = []
+        result: Any = _empty_like(value)
         memo[id(value)] = result
         result.extend(unwrap_tainted(item, memo) for item in value)
     elif isinstance(value, dict):
-        result = {}
+        result = _empty_like(value)
         memo[id(value)] = result
         for key, item in value.items():
             result[unwrap_tainted(key, memo)] = unwrap_tainted(item, memo)
