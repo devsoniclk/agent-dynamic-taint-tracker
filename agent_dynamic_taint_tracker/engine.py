@@ -156,15 +156,23 @@ class DynamicTaintEngine:
         Substrings inherit all taint labels and trust bounds of the parent.
         """
         self._require_valid(tainted_val)
+        labels = set(tainted_val.tag.labels)
+        trust = tainted_val.tag.trust_level
         raw_val = tainted_val.value
         if not isinstance(raw_val, _SEQUENCE_TYPES):
-            raw_val = str(raw_val)
+            # Other values are sliced as text, so tainted values nested inside a
+            # dict lose their own tags there: carry their taint into the new tag
+            for part in iter_tainted(raw_val):
+                self._require_valid(part)
+                labels.update(part.tag.labels)
+                trust = min(trust, part.tag.trust_level)
+            raw_val = str(unwrap_tainted(raw_val))
         sliced_val = raw_val[start:end]
 
         new_tag = CryptographicTaintTag(
             source_id=f"{tainted_val.tag.source_id}[slice]",
-            labels=set(tainted_val.tag.labels),
-            trust_level=tainted_val.tag.trust_level,
+            labels=labels,
+            trust_level=trust,
             timestamp=time.time(),
             hop_count=tainted_val.tag.hop_count + 1,
             hmac_signature="",
