@@ -8,7 +8,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from .ast_sanitizer import ASTPreconditionValidator
 from .circuit_breaker import MemorySanitizerCircuitBreaker
 from .engine import DynamicTaintEngine
-from .models import SinkType, TaintedValue, TaintLabel, TrustLevel, ViolationReport
+from .models import SinkType, TaintedValue, TaintLabel, TrustLevel, ViolationReport, unwrap_tainted
 from .sink_guard import DangerousSinkGuard
 
 
@@ -104,9 +104,12 @@ class TaintInterceptionMiddleware:
                     self.circuit_breaker.record_taint(list(arg_val.labels))
                 return False, violation
 
-            # AST verification for shell commands
-            cmd_str = arg_val.value if isinstance(arg_val, TaintedValue) else str(arg_val)
-            if sink_type == SinkType.SHELL_EXECUTION and isinstance(cmd_str, str):
+            # AST verification for shell commands; tagged argv lists and bytes are
+            # checked as text exactly like untagged ones
+            cmd_str = unwrap_tainted(arg_val)
+            if not isinstance(cmd_str, str):
+                cmd_str = str(cmd_str)
+            if sink_type == SinkType.SHELL_EXECUTION:
                 safe_cmd, issues = self.ast_validator.validate_shell_command(cmd_str)
                 if not safe_cmd:
                     report = ViolationReport(
