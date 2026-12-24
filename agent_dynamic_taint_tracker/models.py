@@ -58,6 +58,10 @@ class ViolationAction(str, Enum):
     AUDIT_ONLY = "AUDIT_ONLY"
 
 
+class TaintIntegrityError(ValueError):
+    """Raised when a taint tag fails HMAC verification and must not be trusted."""
+
+
 @dataclass
 class CryptographicTaintTag:
     """Cryptographically attested HMAC metadata attached to tracked data flows."""

@@ -177,3 +177,32 @@ def test_declassify_can_set_public_untrusted():
     assert lowered.trust_level == TrustLevel.PUBLIC_UNTRUSTED
     kept = engine.declassify(secret, [])
     assert kept.trust_level == TrustLevel.RESTRICTED_SECRET
+
+
+def _stripped_tag(engine):
+    tampered = engine.tag_value(
+        "rm -rf /", [TaintLabel.UNTRUSTED_INGRESS], TrustLevel.PUBLIC_UNTRUSTED
+    )
+    tampered.tag.labels = set()
+    tampered.tag.trust_level = TrustLevel.RESTRICTED_SECRET
+    return tampered
+
+
+def test_propagation_refuses_to_resign_tampered_tags():
+    from agent_dynamic_taint_tracker.models import TaintIntegrityError
+
+    engine = DynamicTaintEngine()
+    operations = [
+        lambda tv: engine.propagate_concat(tv, ""),
+        lambda tv: engine.propagate_concat("", tv),
+        lambda tv: engine.propagate_slice(tv, 0, 2),
+        lambda tv: engine.propagate_transform([tv], lambda args: args[0]),
+        lambda tv: engine.declassify(tv, []),
+    ]
+    for operation in operations:
+        with pytest.raises(TaintIntegrityError):
+            operation(_stripped_tag(engine))
+
+    foreign = DynamicTaintEngine().tag_value("x", [], TrustLevel.RESTRICTED_SECRET)
+    with pytest.raises(TaintIntegrityError):
+        engine.propagate_slice(foreign)
