@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 from .ast_sanitizer import ASTPreconditionValidator
@@ -149,15 +150,25 @@ class TaintInterceptionMiddleware:
             if sink_type == SinkType.SHELL_EXECUTION:
                 safe_cmd, issues = self.ast_validator.validate_shell_command(cmd_str)
                 if not safe_cmd:
-                    report = ViolationReport(
-                        sink_type=sink_type,
-                        blocked_labels={TaintLabel.CODE_EXEC_PAYLOAD},
-                        actual_trust=TrustLevel.PUBLIC_UNTRUSTED,
-                        required_trust=TrustLevel.INTERNAL_BENIGN,
-                        action_taken=self.sink_guard.policies[sink_type].action_on_violation,
-                        timestamp=0.0,
-                        details=f"AST verification failed on '{arg_name}': {'; '.join(issues)}",
-                    )
-                    return False, report
+                    return False, self._pattern_violation(sink_type, arg_name, arg_val, issues)
 
         return True, None
+
+    def _pattern_violation(
+        self, sink_type: SinkType, arg_name: str, arg_val: Any, issues: List[str]
+    ) -> ViolationReport:
+        """Report an argument rejected by the AST validator and log it with the guard."""
+        policy = self.sink_guard.policies[sink_type]
+        trust_levels = [part.trust_level for part in iter_tainted(arg_val)]
+        report = ViolationReport(
+            sink_type=sink_type,
+            blocked_labels={TaintLabel.CODE_EXEC_PAYLOAD},
+            # Untagged arguments count as INTERNAL_BENIGN, as in the sink guard
+            actual_trust=min(trust_levels) if trust_levels else TrustLevel.INTERNAL_BENIGN,
+            required_trust=policy.minimum_trust_level,
+            action_taken=policy.action_on_violation,
+            timestamp=time.time(),
+            details=f"AST verification failed on '{arg_name}': {'; '.join(issues)}",
+        )
+        self.sink_guard.violations_log.append(report)
+        return report
