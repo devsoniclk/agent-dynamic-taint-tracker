@@ -71,7 +71,7 @@ class DynamicTaintEngine:
         self._record_audit("TAG_CREATED", {
             "source_id": source_id,
             "trust_level": trust_level.name,
-            "labels": [lbl.value for lbl in label_set],
+            "labels": sorted(lbl.value for lbl in label_set),
         })
         return tainted
 
@@ -83,7 +83,7 @@ class DynamicTaintEngine:
         if not is_valid:
             self._record_audit("SIGNATURE_VERIFICATION_FAILED", {
                 "source_id": tainted_val.tag.source_id,
-                "labels": [lbl.value for lbl in tainted_val.tag.labels],
+                "labels": sorted(lbl.value for lbl in tainted_val.tag.labels),
             })
         return is_valid
 
