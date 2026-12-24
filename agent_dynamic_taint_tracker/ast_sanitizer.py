@@ -59,8 +59,9 @@ class ASTPreconditionValidator:
 
     DANGEROUS_SHELL_PATTERNS: List[re.Pattern] = [
         re.compile(r";\s*rm\s+-rf"),
-        re.compile(r"\|\s*sh"),
-        re.compile(r"\|\s*bash"),
+        # Whole words only, so pipes into sha256sum or shuf stay allowed
+        re.compile(r"\|\s*sh\b"),
+        re.compile(r"\|\s*bash\b"),
         # Command substitution may span lines; matching the opening $( alone also
         # keeps the scan linear on input full of unclosed $( sequences
         re.compile(r"`[^`]*`"),
