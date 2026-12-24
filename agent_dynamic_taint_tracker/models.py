@@ -7,7 +7,7 @@ import hmac
 import time
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
-from typing import Any, Dict, List, Optional, Set, Union
+from typing import Any, Dict, Iterator, List, Optional, Set, Union
 
 
 class TrustLevel(IntEnum):
@@ -142,6 +142,26 @@ class TaintedValue:
 
     def __repr__(self) -> str:
         return f"TaintedValue(val={self.value!r}, trust={self.tag.trust_level.name}, labels={[l.value for l in self.tag.labels]})"
+
+
+def iter_tainted(value: Any) -> Iterator[TaintedValue]:
+    """Yield every TaintedValue in value, looking inside nested lists, tuples, sets and dicts."""
+    stack: List[Any] = [value]
+    seen: Set[int] = set()
+    while stack:
+        item = stack.pop()
+        if isinstance(item, (TaintedValue, list, tuple, set, frozenset, dict)):
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+        if isinstance(item, TaintedValue):
+            yield item
+            stack.append(item.value)
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            stack.extend(item)
 
 
 @dataclass
