@@ -1,5 +1,7 @@
 """Unit tests for TaintInterceptionMiddleware and tool call wrapping."""
 
+import time
+
 import pytest
 from agent_dynamic_taint_tracker.middleware import TaintInterceptionMiddleware
 from agent_dynamic_taint_tracker.models import (
@@ -151,3 +153,14 @@ def test_wrap_tool_output_structured_output_without_injection_stays_clean():
     tv = mw.wrap_tool_output("summarise", {"body": "weather in Tokyo\nsunny", "code": 200})
     assert not tv.labels
     assert mw.circuit_breaker.taint_score == 0.0
+
+
+def test_shell_pattern_block_is_logged_with_its_time_and_trust():
+    mw = TaintInterceptionMiddleware()
+    before = time.time()
+    tagged = mw.engine.tag_value("ls; rm -rf /", [], TrustLevel.CONFIDENTIAL)
+    allowed, violation = mw.intercept_sink_call("run_command", {"CommandLine": tagged})
+    assert not allowed
+    assert violation.timestamp >= before
+    assert violation.actual_trust == TrustLevel.CONFIDENTIAL
+    assert mw.sink_guard.violations_log == [violation]
