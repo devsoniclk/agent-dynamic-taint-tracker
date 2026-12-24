@@ -49,6 +49,25 @@ def test_validate_dangerous_attributes_and_imports():
     assert any("Forbidden attribute call: 'popen'" in issue for issue in issues)
 
 
+def test_validate_dangerous_submodule_imports():
+    validator = ASTPreconditionValidator()
+    cases = {
+        "import urllib.request\nurllib.request.urlopen('http://example.com')": "urllib.request",
+        "import os.path": "os.path",
+        "from os.path import join": "os.path",
+        "from subprocess import run": "subprocess",
+    }
+    for code, module in cases.items():
+        valid, issues = validator.validate_python_ast(code)
+        assert not valid, code
+        assert any(f"'{module}'" in issue for issue in issues), issues
+
+    # Modules that only share a prefix with a forbidden one stay allowed
+    for code in ("import osmosis", "from systemd import journal", "from . import sys_helpers"):
+        valid, issues = validator.validate_python_ast(code)
+        assert valid, (code, issues)
+
+
 def test_validate_syntax_error():
     validator = ASTPreconditionValidator()
     valid, issues = validator.validate_python_ast("def broken_syntax(")

@@ -56,16 +56,23 @@ class ASTPreconditionValidator:
                     issues.append(f"Forbidden attribute call: '{func.attr}'")
 
             # Check imports
+            # Submodules such as os.path or urllib.request belong to their top level package
             elif isinstance(node, ast.Import):
                 for alias in node.names:
-                    if alias.name in self.DANGEROUS_MODULES:
+                    if self._is_dangerous_module(alias.name):
                         issues.append(f"Forbidden module import: '{alias.name}'")
 
             elif isinstance(node, ast.ImportFrom):
-                if node.module in self.DANGEROUS_MODULES:
+                if node.level == 0 and self._is_dangerous_module(node.module):
                     issues.append(f"Forbidden module from-import: '{node.module}'")
 
         return len(issues) == 0, issues
+
+    def _is_dangerous_module(self, module: Optional[str]) -> bool:
+        """Return True when module or its top level package is on the forbidden list."""
+        if not module:
+            return False
+        return module in self.DANGEROUS_MODULES or module.split(".")[0] in self.DANGEROUS_MODULES
 
     def validate_shell_command(self, cmd_str: str) -> Tuple[bool, List[str]]:
         """Inspect shell command string for suspicious execution patterns."""
