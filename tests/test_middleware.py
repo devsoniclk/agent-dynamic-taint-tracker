@@ -210,3 +210,12 @@ def test_eval_sink_runs_the_python_ast_check_on_trusted_code():
     clean = mw.engine.tag_value("sum(x * x for x in range(10))", [], TrustLevel.RESTRICTED_SECRET)
     allowed, violation = mw.intercept_sink_call("eval_python", {"code": clean, "timeout": timeout})
     assert allowed and violation is None
+
+
+def test_sink_call_with_non_ascii_signature_is_blocked():
+    mw = TaintInterceptionMiddleware()
+    tagged = mw.engine.tag_value("ls", trust_level=TrustLevel.RESTRICTED_SECRET)
+    tagged.tag.hmac_signature = "\u00fc" * 64
+    allowed, violation = mw.intercept_sink_call("run_command", {"cmd": tagged})
+    assert not allowed
+    assert "failed HMAC verification" in violation.details

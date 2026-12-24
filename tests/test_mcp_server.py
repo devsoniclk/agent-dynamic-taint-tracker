@@ -262,3 +262,17 @@ def test_mcp_stdio_reports_handler_failures_as_internal_errors():
     assert replies == [
         {"jsonrpc": "2.0", "id": 9, "error": {"code": -32603, "message": "Internal error: boom"}}
     ]
+
+
+def test_mcp_verify_reports_non_ascii_signature_as_invalid():
+    server = AgentTaintMCPServer()
+    tagged = server.execute_tool("taint_tag", {"value": "ls"})
+    tag = dict(tagged["tag"], hmac_signature="\u00fc" * 64)
+    resp = server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 9,
+        "method": "tools/call",
+        "params": {"name": "taint_verify", "arguments": {"value": "ls", "tag": tag}},
+    })
+    assert "error" not in resp
+    assert json.loads(resp["result"]["content"][0]["text"]) == {"valid": False}
