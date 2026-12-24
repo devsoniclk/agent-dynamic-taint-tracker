@@ -91,3 +91,26 @@ def test_rollback_to_an_empty_context_id_restores_that_snapshot():
     fresh.create_snapshot("ctx_only", {"owner": "only context"})
     with pytest.raises(KeyError, match="No golden snapshot found"):
         fresh.rollback_to_golden("")
+
+
+def test_record_taint_accepts_label_names():
+    breaker = MemorySanitizerCircuitBreaker()
+    state, score = breaker.record_taint(["PROMPT_INJECTION"])
+    assert (state, score) == (BreakerState.TAINT_SUSPECT, 8.0)
+    assert breaker.history[-1]["added_labels"] == ["PROMPT_INJECTION"]
+
+
+def test_record_taint_with_an_unknown_label_changes_nothing():
+    breaker = MemorySanitizerCircuitBreaker()
+    with pytest.raises(ValueError):
+        breaker.record_taint([TaintLabel.PROMPT_INJECTION, "NOT_A_LABEL"])
+    assert breaker.taint_score == 0.0
+    assert breaker.state == BreakerState.CLEAN
+    assert breaker.history == []
+
+
+def test_record_taint_logs_labels_given_as_a_generator():
+    breaker = MemorySanitizerCircuitBreaker()
+    breaker.record_taint(lbl for lbl in [TaintLabel.PII_DATA, TaintLabel.UNTRUSTED_INGRESS])
+    assert breaker.taint_score == 5.0
+    assert breaker.history[-1]["added_labels"] == ["PII_DATA", "UNTRUSTED_INGRESS"]

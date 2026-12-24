@@ -85,7 +85,13 @@ class MemorySanitizerCircuitBreaker:
         return fingerprint
 
     def record_taint(self, labels: Sequence[TaintLabel]) -> Tuple[BreakerState, float]:
-        """Record newly encountered taint labels, accumulate penalty score, and update state."""
+        """Record newly encountered taint labels, accumulate penalty score, and update state.
+
+        Labels may be TaintLabel members or their names. They are checked before
+        anything changes, so an unknown label leaves the score and state alone.
+        """
+        # A list also lets a generator of labels be both scored and logged
+        labels = [TaintLabel(lbl) for lbl in labels]
         incremental_score = sum(self.TAINT_WEIGHTS.get(lbl, 1.0) for lbl in labels)
         self.taint_score += incremental_score
 
