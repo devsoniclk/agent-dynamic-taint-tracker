@@ -77,3 +77,17 @@ def test_failed_snapshot_leaves_breaker_unchanged():
         breaker.create_snapshot("ctx_bad", cyclic)
     assert "ctx_bad" not in breaker.golden_snapshots
     assert breaker.active_context_id == "ctx_ok"
+
+
+def test_rollback_to_an_empty_context_id_restores_that_snapshot():
+    breaker = MemorySanitizerCircuitBreaker()
+    breaker.create_snapshot("", {"owner": "default context"})
+    assert breaker.rollback_to_golden() == {"owner": "default context"}
+
+    breaker.create_snapshot("ctx_other", {"owner": "other context"})
+    assert breaker.rollback_to_golden("") == {"owner": "default context"}
+
+    fresh = MemorySanitizerCircuitBreaker()
+    fresh.create_snapshot("ctx_only", {"owner": "only context"})
+    with pytest.raises(KeyError, match="No golden snapshot found"):
+        fresh.rollback_to_golden("")
