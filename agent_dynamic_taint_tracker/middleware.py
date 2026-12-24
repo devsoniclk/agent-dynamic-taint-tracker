@@ -81,7 +81,6 @@ class TaintInterceptionMiddleware:
         text_content = str(raw_output)
         if self.detect_prompt_injection(text_content):
             labels.add(TaintLabel.PROMPT_INJECTION)
-            self.circuit_breaker.record_taint([TaintLabel.PROMPT_INJECTION])
 
         if labels:
             self.circuit_breaker.record_taint(list(labels))
