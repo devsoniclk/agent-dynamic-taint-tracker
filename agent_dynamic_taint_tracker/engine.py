@@ -201,7 +201,7 @@ class DynamicTaintEngine:
         """Explicitly declassify a tainted value through an audited boundary."""
         cleaned_value = sanitize_fn(tainted_val.value) if sanitize_fn else tainted_val.value
         remaining_labels = set(tainted_val.tag.labels) - set(labels_to_remove)
-        new_trust = elevate_trust or tainted_val.tag.trust_level
+        new_trust = tainted_val.tag.trust_level if elevate_trust is None else elevate_trust
 
         new_tag = CryptographicTaintTag(
             source_id=f"declassified:{tainted_val.tag.source_id}",
