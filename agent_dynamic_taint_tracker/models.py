@@ -58,6 +58,18 @@ class ViolationAction(str, Enum):
     AUDIT_ONLY = "AUDIT_ONLY"
 
 
+def fingerprint_value(value: Any) -> str:
+    """Return a SHA-256 fingerprint of a tagged value, bound into the tag signature."""
+    if isinstance(value, str):
+        data = b"str:" + value.encode("utf-8", "surrogatepass")
+    elif isinstance(value, (bytes, bytearray)):
+        data = b"bytes:" + bytes(value)
+    else:
+        kind = f"{type(value).__module__}.{type(value).__qualname__}"
+        data = f"{kind}:{value!r}".encode("utf-8", "surrogatepass")
+    return hashlib.sha256(data).hexdigest()
+
+
 class TaintIntegrityError(ValueError):
     """Raised when a taint tag fails HMAC verification and must not be trusted."""
 
@@ -71,11 +83,12 @@ class CryptographicTaintTag:
     timestamp: float
     hop_count: int
     hmac_signature: str
+    value_digest: str = ""
 
     def compute_digest(self, secret_key: bytes) -> str:
         """Calculate HMAC-SHA256 signature over immutable tag fields."""
         sorted_labels = ",".join(sorted(lbl.value for lbl in self.labels))
-        payload = f"{self.source_id}|{sorted_labels}|{self.trust_level.value}|{self.timestamp:.6f}|{self.hop_count}"
+        payload = f"{self.source_id}|{sorted_labels}|{self.trust_level.value}|{self.timestamp:.6f}|{self.hop_count}|{self.value_digest}"
         return hmac.new(secret_key, payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
     def verify_integrity(self, secret_key: bytes) -> bool:
@@ -91,6 +104,7 @@ class CryptographicTaintTag:
             "timestamp": self.timestamp,
             "hop_count": self.hop_count,
             "hmac_signature": self.hmac_signature,
+            "value_digest": self.value_digest,
         }
 
     @classmethod
@@ -102,6 +116,7 @@ class CryptographicTaintTag:
             timestamp=float(data.get("timestamp", time.time())),
             hop_count=int(data.get("hop_count", 0)),
             hmac_signature=data.get("hmac_signature", ""),
+            value_digest=data.get("value_digest", ""),
         )
 
 

@@ -178,3 +178,11 @@ def test_mcp_unknown_method_and_tool():
         "params": {"name": "invalid_tool", "arguments": {}},
     })
     assert "error" in resp_tool
+
+
+def test_mcp_verify_rejects_a_tag_moved_to_another_value():
+    server = AgentTaintMCPServer()
+    tagged = server.execute_tool("taint_tag", {"value": "ls", "trust_level": 1})
+    assert server.execute_tool("taint_verify", {"value": "ls", "tag": tagged["tag"]})["valid"]
+    moved = server.execute_tool("taint_verify", {"value": "rm -rf /", "tag": tagged["tag"]})
+    assert moved["valid"] is False

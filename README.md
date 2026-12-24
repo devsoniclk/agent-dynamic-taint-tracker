@@ -20,7 +20,7 @@
    - Dual-axis flow control: confidentiality (read bounds) and integrity (write bounds).
 
 2. **Cryptographic Taint Tagging & Monotonic Propagation:**
-   - HMAC-SHA256 signature chains binding provenance, hop count, trust levels, and categorical labels (`PROMPT_INJECTION`, `CODE_EXEC_PAYLOAD`, `SECRET_CREDENTIAL`, `MCP_SCHEMA_INJECTION`, `PII_DATA`, `UNTRUSTED_INGRESS`).
+   - HMAC-SHA256 signature chains binding the tagged value, provenance, hop count, trust levels, and categorical labels (`PROMPT_INJECTION`, `CODE_EXEC_PAYLOAD`, `SECRET_CREDENTIAL`, `MCP_SCHEMA_INJECTION`, `PII_DATA`, `UNTRUSTED_INGRESS`).
    - Monotonic propagation rules over concatenation, string slicing, and functional AST transforms.
    - Audited declassification boundaries for verified sanitizers.
 

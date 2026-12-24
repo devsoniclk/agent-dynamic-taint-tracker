@@ -19,9 +19,9 @@ For any computation $y = f(x_1, x_2, \dots, x_k)$:
 - **Integrity:** $x \to y$ is permitted iff $\text{Trust}(y) \sqsubseteq \text{Trust}(x)$.
 
 ### 3. Cryptographic Taint Tagging
-Every tainted value $v$ carries tag $\tau = (id, \Lambda, t, h, \sigma)$ signed via HMAC-SHA256:
-$$\sigma = \text{HMAC}_{K}(id \parallel \Lambda \parallel t \parallel \text{time} \parallel h)$$
-where $\Lambda \subseteq \mathcal{T}$ is the set of active taint labels and $h$ is the propagation hop count.
+Every tainted value $v$ carries tag $\tau = (id, \Lambda, t, h, d, \sigma)$ signed via HMAC-SHA256:
+$$\sigma = \text{HMAC}_{K}(id \parallel \Lambda \parallel t \parallel \text{time} \parallel h \parallel d)$$
+where $\Lambda \subseteq \mathcal{T}$ is the set of active taint labels, $h$ is the propagation hop count and $d = \text{SHA256}(v)$ binds the tag to the value it labels.
 
 ### 4. Monotonic Propagation Laws
 Given two tainted inputs $(v_a, \tau_a)$ and $(v_b, \tau_b)$:
