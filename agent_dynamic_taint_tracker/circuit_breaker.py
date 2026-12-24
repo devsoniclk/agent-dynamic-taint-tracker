@@ -11,6 +11,38 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from .models import BreakerState, TaintLabel
 
 
+def _fingerprint(memory_state: Any) -> str:
+    """Return the SHA-256 fingerprint of a memory state.
+
+    States whose dicts mix key types such as 1 and "1", or use keys such as
+    tuples, cannot go through json.dumps with sort_keys. Those fall back to a
+    form where each key is written with its type, so distinct keys stay apart.
+    """
+    try:
+        serialized = json.dumps(memory_state, sort_keys=True, default=str)
+    except TypeError:
+        serialized = json.dumps(_typed_keys(memory_state, set()), sort_keys=True, default=str)
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
+def _typed_keys(value: Any, active: Set[int]) -> Any:
+    """Copy value with every dict key replaced by a string naming its type and repr."""
+    if not isinstance(value, (dict, list, tuple)):
+        return value
+    if id(value) in active:
+        raise ValueError("Circular reference detected")
+    active.add(id(value))
+    try:
+        if isinstance(value, dict):
+            return {
+                f"{type(key).__qualname__}:{key!r}": _typed_keys(item, active)
+                for key, item in value.items()
+            }
+        return [_typed_keys(item, active) for item in value]
+    finally:
+        active.discard(id(value))
+
+
 class MemorySanitizerCircuitBreaker:
     """State machine maintaining memory integrity and executing golden rollbacks under taint."""
 
@@ -39,11 +71,10 @@ class MemorySanitizerCircuitBreaker:
         Returns the SHA-256 fingerprint hash of the snapshot.
         """
         cloned = copy.deepcopy(memory_state)
+        # Fingerprint first so a state that cannot be hashed leaves nothing half stored
+        fingerprint = _fingerprint(cloned)
         self.golden_snapshots[context_id] = cloned
         self.active_context_id = context_id
-
-        serialized = json.dumps(cloned, sort_keys=True, default=str)
-        fingerprint = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
         self.history.append({
             "timestamp": time.time(),
