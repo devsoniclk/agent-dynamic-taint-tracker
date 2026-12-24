@@ -153,12 +153,22 @@ class TaintInterceptionMiddleware:
 
             # AST verification for shell commands; tagged argv lists and bytes are
             # checked as text exactly like untagged ones
-            cmd_str = unwrap_tainted(arg_val)
-            if not isinstance(cmd_str, str):
-                cmd_str = str(cmd_str)
+            raw_val = unwrap_tainted(arg_val)
+            cmd_str = raw_val if isinstance(raw_val, str) else str(raw_val)
             if sink_type == SinkType.SHELL_EXECUTION:
                 safe_cmd, issues = self.ast_validator.validate_shell_command(cmd_str)
                 if not safe_cmd:
+                    return False, self._pattern_violation(sink_type, arg_name, arg_val, issues)
+
+            # Source code bound for eval must also pass the Python AST check, however
+            # trusted its tag; options such as timeouts are not source code
+            elif sink_type == SinkType.CODE_EVAL and isinstance(raw_val, (str, bytes, bytearray)):
+                if isinstance(raw_val, str):
+                    source = raw_val
+                else:
+                    source = bytes(raw_val).decode("utf-8", "replace")
+                safe_code, issues = self.ast_validator.validate_python_ast(source)
+                if not safe_code:
                     return False, self._pattern_violation(sink_type, arg_name, arg_val, issues)
 
         return True, None
