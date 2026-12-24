@@ -39,15 +39,26 @@ class AgentTaintMCPServer:
         Notifications, messages without an id such as notifications/initialized,
         are processed but never answered, as JSON-RPC 2.0 requires.
         """
+        if not isinstance(request, dict):
+            # Valid JSON that is not a request object, such as an array or a string
+            return self._error(None, -32600, "Invalid Request: expected a JSON object")
         response = self._dispatch(request)
         if "id" not in request:
             return None
         return response
 
+    @staticmethod
+    def _error(req_id: Any, code: int, message: str) -> Dict[str, Any]:
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
     def _dispatch(self, request: Dict[str, Any]) -> Dict[str, Any]:
         req_id = request.get("id")
         method = request.get("method")
-        params = request.get("params", {})
+        params = request.get("params")
+        if params is None:
+            params = {}
+        elif not isinstance(params, dict):
+            return self._error(req_id, -32602, "Invalid params: expected a JSON object")
 
         if method == "initialize":
             return {
@@ -260,16 +271,15 @@ class AgentTaintMCPServer:
                 continue
             try:
                 req = json.loads(line)
-                resp = self.handle_request(req)
-                if resp is None:
-                    continue
-                sys.stdout.write(json.dumps(resp) + "\n")
-                sys.stdout.flush()
-            except Exception as e:
-                err_resp = {
-                    "jsonrpc": "2.0",
-                    "id": None,
-                    "error": {"code": -32700, "message": f"Parse error: {e}"},
-                }
-                sys.stdout.write(json.dumps(err_resp) + "\n")
-                sys.stdout.flush()
+            except ValueError as e:
+                resp: Optional[Dict[str, Any]] = self._error(None, -32700, f"Parse error: {e}")
+            else:
+                try:
+                    resp = self.handle_request(req)
+                except Exception as e:
+                    req_id = req.get("id") if isinstance(req, dict) else None
+                    resp = self._error(req_id, -32603, f"Internal error: {e}")
+            if resp is None:
+                continue
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()

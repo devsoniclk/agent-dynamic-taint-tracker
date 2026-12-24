@@ -227,3 +227,38 @@ def test_mcp_threat_catalog_rejects_unknown_threat_id():
     assert "result" not in resp
     assert resp["error"]["code"] == -32000
     assert "DTT-999" in resp["error"]["message"]
+
+
+def _run_stdio_lines(server, lines):
+    stdin = io.StringIO("".join(line + "\n" for line in lines))
+    with patch("sys.stdin", stdin), patch("sys.stdout", new_callable=io.StringIO) as stdout:
+        server.run_stdio()
+    return [json.loads(line) for line in stdout.getvalue().splitlines()]
+
+
+def test_mcp_stdio_reports_malformed_requests_with_the_right_codes():
+    server = AgentTaintMCPServer()
+    replies = _run_stdio_lines(server, [
+        "{not json",
+        "[1, 2]",
+        '"ping"',
+        json.dumps({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": [1]}),
+        json.dumps({"jsonrpc": "2.0", "id": 5, "method": "ping", "params": None}),
+    ])
+    assert [(reply["id"], reply.get("error", {}).get("code")) for reply in replies] == [
+        (None, -32700),  # Parse error: the line is not JSON
+        (None, -32600),  # Invalid Request: JSON, but not a request object
+        (None, -32600),
+        (4, -32602),  # Invalid params, answered with the request id
+        (5, None),
+    ]
+
+
+def test_mcp_stdio_reports_handler_failures_as_internal_errors():
+    server = AgentTaintMCPServer()
+    with patch.object(server, "_dispatch", side_effect=RuntimeError("boom")):
+        request = json.dumps({"jsonrpc": "2.0", "id": 9, "method": "ping"})
+        replies = _run_stdio_lines(server, [request])
+    assert replies == [
+        {"jsonrpc": "2.0", "id": 9, "error": {"code": -32603, "message": "Internal error: boom"}}
+    ]
