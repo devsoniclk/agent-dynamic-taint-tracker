@@ -168,3 +168,12 @@ def test_propagate_concat_merges_matching_collections():
 
     data = engine.tag_value(b"ab", [TaintLabel.PII_DATA])
     assert engine.propagate_concat(data, b"cd").value == b"abcd"
+
+
+def test_declassify_can_set_public_untrusted():
+    engine = DynamicTaintEngine()
+    secret = engine.tag_value("token", [], TrustLevel.RESTRICTED_SECRET)
+    lowered = engine.declassify(secret, [], elevate_trust=TrustLevel.PUBLIC_UNTRUSTED)
+    assert lowered.trust_level == TrustLevel.PUBLIC_UNTRUSTED
+    kept = engine.declassify(secret, [])
+    assert kept.trust_level == TrustLevel.RESTRICTED_SECRET
