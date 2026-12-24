@@ -53,3 +53,27 @@ def test_rollback_missing_context_raises():
     breaker = MemorySanitizerCircuitBreaker()
     with pytest.raises(KeyError, match="No golden snapshot found"):
         breaker.rollback_to_golden("nonexistent_ctx")
+
+
+def test_snapshot_of_memory_with_mixed_key_types():
+    breaker = MemorySanitizerCircuitBreaker()
+    memory = {1: "first turn", "user": "Alice", "nested": {(0, 1): "pair", "k": 2}}
+    fp = breaker.create_snapshot("ctx_mixed", memory)
+    assert len(fp) == 64
+    # Same state, same fingerprint; 1 and "1" are different keys
+    assert MemorySanitizerCircuitBreaker().create_snapshot("other", dict(memory)) == fp
+    assert breaker.create_snapshot("ctx_str", {"1": "first turn", "user": "Alice"}) != (
+        breaker.create_snapshot("ctx_int", {1: "first turn", "user": "Alice"})
+    )
+    assert breaker.rollback_to_golden("ctx_mixed") == memory
+
+
+def test_failed_snapshot_leaves_breaker_unchanged():
+    breaker = MemorySanitizerCircuitBreaker()
+    breaker.create_snapshot("ctx_ok", {"a": 1})
+    cyclic: dict = {1: "x", "b": 2}
+    cyclic["self"] = cyclic
+    with pytest.raises(ValueError):
+        breaker.create_snapshot("ctx_bad", cyclic)
+    assert "ctx_bad" not in breaker.golden_snapshots
+    assert breaker.active_context_id == "ctx_ok"
