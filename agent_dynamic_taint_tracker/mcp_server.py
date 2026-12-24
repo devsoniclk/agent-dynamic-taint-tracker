@@ -63,6 +63,10 @@ class AgentTaintMCPServer:
                 },
             }
 
+        elif method == "ping":
+            # MCP keepalive: the receiver must answer promptly with an empty result
+            return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+
         elif method == "tools/list":
             return {
                 "jsonrpc": "2.0",
