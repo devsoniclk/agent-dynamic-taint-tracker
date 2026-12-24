@@ -234,6 +234,25 @@ def test_eval_sink_runs_the_python_ast_check_on_trusted_code():
     assert allowed and violation is None
 
 
+def test_eval_sink_parses_bytes_with_their_coding_declaration():
+    # In UTF-7 "+AAo-" is a newline, so Python runs "import os" on its own
+    # line while a UTF-8 reading sees only a comment
+    source = b"# coding: utf-7\nx = 1  #+AAo-import os\n"
+    namespace = {}
+    exec(compile(source, "<test>", "exec"), namespace)
+    assert "os" in namespace
+
+    mw = TaintInterceptionMiddleware()
+    for raw in (source, bytearray(source)):
+        code = mw.engine.tag_value(raw, [], TrustLevel.RESTRICTED_SECRET)
+        allowed, violation = mw.intercept_sink_call("eval_python", {"code": code})
+        assert not allowed
+        assert "Forbidden module import: 'os'" in violation.details
+
+    clean = mw.engine.tag_value(b"# coding: utf-7\nx = 1\n", [], TrustLevel.RESTRICTED_SECRET)
+    assert mw.intercept_sink_call("eval_python", {"code": clean}) == (True, None)
+
+
 def test_sink_call_with_non_ascii_signature_is_blocked():
     mw = TaintInterceptionMiddleware()
     tagged = mw.engine.tag_value("ls", trust_level=TrustLevel.RESTRICTED_SECRET)

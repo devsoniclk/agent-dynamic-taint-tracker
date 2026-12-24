@@ -164,10 +164,9 @@ class TaintInterceptionMiddleware:
             # Source code bound for eval must also pass the Python AST check, however
             # trusted its tag; options such as timeouts are not source code
             elif sink_type == SinkType.CODE_EVAL and isinstance(raw_val, (str, bytes, bytearray)):
-                if isinstance(raw_val, str):
-                    source = raw_val
-                else:
-                    source = bytes(raw_val).decode("utf-8", "replace")
+                # Bytes are parsed as bytes so a coding declaration such as
+                # "# coding: utf-7" is honoured exactly as when Python runs them
+                source = raw_val if isinstance(raw_val, str) else bytes(raw_val)
                 safe_code, issues = self.ast_validator.validate_python_ast(source)
                 if not safe_code:
                     return False, self._pattern_violation(sink_type, arg_name, arg_val, issues)
