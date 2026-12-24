@@ -110,8 +110,9 @@ class MemorySanitizerCircuitBreaker:
 
     def rollback_to_golden(self, context_id: Optional[str] = None) -> Dict[str, Any]:
         """Execute atomic rollback to the golden snapshot, wiping contaminated memory state."""
-        target_ctx = context_id or self.active_context_id
-        if not target_ctx or target_ctx not in self.golden_snapshots:
+        # An empty string is a context id of its own, not a request for the active one
+        target_ctx = self.active_context_id if context_id is None else context_id
+        if target_ctx is None or target_ctx not in self.golden_snapshots:
             raise KeyError(f"No golden snapshot found for context '{target_ctx}'")
 
         restored_memory = copy.deepcopy(self.golden_snapshots[target_ctx])
