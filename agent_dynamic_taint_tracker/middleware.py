@@ -126,13 +126,22 @@ class TaintInterceptionMiddleware:
         tool_name: str,
         arguments: Dict[str, Any],
     ) -> Tuple[bool, Optional[ViolationReport]]:
-        """Evaluate whether a tool invocation targeting a sensitive sink should be permitted."""
+        """Evaluate whether a tool invocation targeting a sensitive sink should be permitted.
+
+        Tagged arguments must carry tags signed by this middleware's engine: a tag
+        whose labels or trust were edited, or that was moved onto another value,
+        is blocked before any policy is consulted.
+        """
         sink_type = self.DANGEROUS_SINK_MAPPING.get(tool_name)
         if not sink_type:
             return True, None
 
         # Check each argument against sink policies
         for arg_name, arg_val in arguments.items():
+            for part in iter_tainted(arg_val):
+                if not self.engine.verify_tag(part):
+                    return False, self._tampered_tag_violation(sink_type, arg_name, part)
+
             allowed, violation = self.sink_guard.evaluate_sink(sink_type, arg_val)
             if not allowed:
                 # Accumulate penalty in circuit breaker, including taint nested in argv lists
@@ -169,6 +178,27 @@ class TaintInterceptionMiddleware:
             action_taken=policy.action_on_violation,
             timestamp=time.time(),
             details=f"AST verification failed on '{arg_name}': {'; '.join(issues)}",
+        )
+        self.sink_guard.violations_log.append(report)
+        return report
+
+    def _tampered_tag_violation(
+        self, sink_type: SinkType, arg_name: str, part: TaintedValue
+    ) -> ViolationReport:
+        """Report an argument whose taint tag fails HMAC verification and log it."""
+        policy = self.sink_guard.policies[sink_type]
+        report = ViolationReport(
+            sink_type=sink_type,
+            blocked_labels=set(part.labels),
+            # The claimed trust cannot be believed once the signature is broken
+            actual_trust=TrustLevel.PUBLIC_UNTRUSTED,
+            required_trust=policy.minimum_trust_level,
+            action_taken=policy.action_on_violation,
+            timestamp=time.time(),
+            details=(
+                f"Taint tag from source '{part.tag.source_id}' on '{arg_name}' "
+                "failed HMAC verification"
+            ),
         )
         self.sink_guard.violations_log.append(report)
         return report
