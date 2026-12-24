@@ -8,7 +8,15 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from .ast_sanitizer import ASTPreconditionValidator
 from .circuit_breaker import MemorySanitizerCircuitBreaker
 from .engine import DynamicTaintEngine
-from .models import SinkType, TaintedValue, TaintLabel, TrustLevel, ViolationReport, unwrap_tainted
+from .models import (
+    SinkType,
+    TaintedValue,
+    TaintLabel,
+    TrustLevel,
+    ViolationReport,
+    iter_tainted,
+    unwrap_tainted,
+)
 from .sink_guard import DangerousSinkGuard
 
 
@@ -99,9 +107,11 @@ class TaintInterceptionMiddleware:
         for arg_name, arg_val in arguments.items():
             allowed, violation = self.sink_guard.evaluate_sink(sink_type, arg_val)
             if not allowed:
-                # Accumulate penalty in circuit breaker
-                if isinstance(arg_val, TaintedValue):
-                    self.circuit_breaker.record_taint(list(arg_val.labels))
+                # Accumulate penalty in circuit breaker, including taint nested in argv lists
+                tainted_parts = list(iter_tainted(arg_val))
+                if tainted_parts:
+                    labels = set().union(*(part.labels for part in tainted_parts))
+                    self.circuit_breaker.record_taint(sorted(labels, key=lambda lbl: lbl.value))
                 return False, violation
 
             # AST verification for shell commands; tagged argv lists and bytes are
