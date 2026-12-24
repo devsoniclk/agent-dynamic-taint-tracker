@@ -61,8 +61,10 @@ class ASTPreconditionValidator:
         re.compile(r";\s*rm\s+-rf"),
         re.compile(r"\|\s*sh"),
         re.compile(r"\|\s*bash"),
-        re.compile(r"`.*?`"),
-        re.compile(r"\$\(.*?\)\s*"),
+        # Command substitution may span lines; matching the opening $( alone also
+        # keeps the scan linear on input full of unclosed $( sequences
+        re.compile(r"`[^`]*`"),
+        re.compile(r"\$\("),
         re.compile(r">\s*/dev/sd[a-z]"),
     ]
 
