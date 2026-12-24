@@ -105,7 +105,7 @@ class CryptographicTaintTag:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "source_id": self.source_id,
-            "labels": [lbl.value for lbl in self.labels],
+            "labels": sorted(lbl.value for lbl in self.labels),
             "trust_level": self.trust_level.value,
             "timestamp": self.timestamp,
             "hop_count": self.hop_count,
@@ -147,7 +147,7 @@ class TaintedValue:
         return str(self.value)
 
     def __repr__(self) -> str:
-        return f"TaintedValue(val={self.value!r}, trust={self.tag.trust_level.name}, labels={[l.value for l in self.tag.labels]})"
+        return f"TaintedValue(val={self.value!r}, trust={self.tag.trust_level.name}, labels={sorted(l.value for l in self.tag.labels)})"
 
 
 def iter_tainted(value: Any) -> Iterator[TaintedValue]:
@@ -226,7 +226,7 @@ class ViolationReport:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "sink_type": self.sink_type.value,
-            "blocked_labels": [l.value for l in self.blocked_labels],
+            "blocked_labels": sorted(l.value for l in self.blocked_labels),
             "actual_trust": self.actual_trust.value,
             "required_trust": self.required_trust.value,
             "action_taken": self.action_taken.value,

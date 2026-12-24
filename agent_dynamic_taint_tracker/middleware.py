@@ -113,7 +113,7 @@ class TaintInterceptionMiddleware:
             labels.add(TaintLabel.PROMPT_INJECTION)
 
         if labels:
-            self.circuit_breaker.record_taint(list(labels))
+            self.circuit_breaker.record_taint(sorted(labels, key=lambda lbl: lbl.value))
 
         return self.engine.tag_value(
             value=raw_output,

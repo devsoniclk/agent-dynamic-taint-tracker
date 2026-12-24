@@ -110,7 +110,7 @@ def evaluate(sink: str, label: list, trust: int, value: str) -> None:
         console.print(Panel(
             f"[bold red]BLOCKED:[/bold red] Action taken: {violation.action_taken.value}\n"
             f"[bold]Details:[/bold] {violation.details}\n"
-            f"[bold]Blocked Labels:[/bold] {[l.value for l in violation.blocked_labels]}",
+            f"[bold]Blocked Labels:[/bold] {sorted(l.value for l in violation.blocked_labels)}",
             title="Sink Policy Boundary Violation"
         ))
         sys.exit(1)

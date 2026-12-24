@@ -132,7 +132,7 @@ class DangerousSinkGuard:
         if intersected_labels or is_trust_insufficient:
             reasons = []
             if intersected_labels:
-                reasons.append(f"Forbidden labels present: {[l.value for l in intersected_labels]}")
+                reasons.append(f"Forbidden labels present: {sorted(l.value for l in intersected_labels)}")
             if is_trust_insufficient:
                 reasons.append(
                     f"Insufficient trust level: {actual_trust.name} < {policy.minimum_trust_level.name}"

@@ -150,3 +150,18 @@ def test_sink_guard_finds_taint_inside_containers():
     cyclic.append(cyclic)
     allowed, _ = guard.evaluate_sink(SinkType.SHELL_EXECUTION, cyclic)
     assert allowed
+
+
+def test_reports_list_labels_in_a_stable_order():
+    # Set iteration order changes with the hash seed of each run
+    every_label = sorted(lbl.value for lbl in TaintLabel)
+    engine = DynamicTaintEngine()
+    tagged = engine.tag_value("payload", labels=list(TaintLabel))
+    assert tagged.tag.to_dict()["labels"] == every_label
+
+    guard = DangerousSinkGuard()
+    guard.register_policy(SinkPolicy(sink_type=SinkType.FILE_WRITE, forbidden_labels=set(TaintLabel)))
+    allowed, violation = guard.evaluate_sink(SinkType.FILE_WRITE, tagged)
+    assert not allowed
+    assert violation.to_dict()["blocked_labels"] == every_label
+    assert f"Forbidden labels present: {every_label}" in violation.details
