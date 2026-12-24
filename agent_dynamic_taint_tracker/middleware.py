@@ -14,6 +14,7 @@ from .models import (
     TaintedValue,
     TaintLabel,
     TrustLevel,
+    ViolationAction,
     ViolationReport,
     iter_tainted,
     unwrap_tainted,
@@ -173,19 +174,26 @@ class TaintInterceptionMiddleware:
 
         return True, None
 
+    def _policy_terms(self, sink_type: SinkType) -> Tuple[TrustLevel, ViolationAction]:
+        """Return the required trust and action for a sink, blocking when no policy is set."""
+        policy = self.sink_guard.policies.get(sink_type)
+        if policy is None:
+            return TrustLevel.PUBLIC_UNTRUSTED, ViolationAction.BLOCK
+        return policy.minimum_trust_level, policy.action_on_violation
+
     def _pattern_violation(
         self, sink_type: SinkType, arg_name: str, arg_val: Any, issues: List[str]
     ) -> ViolationReport:
         """Report an argument rejected by the AST validator and log it with the guard."""
-        policy = self.sink_guard.policies[sink_type]
+        required_trust, action = self._policy_terms(sink_type)
         trust_levels = [part.trust_level for part in iter_tainted(arg_val)]
         report = ViolationReport(
             sink_type=sink_type,
             blocked_labels={TaintLabel.CODE_EXEC_PAYLOAD},
             # Untagged arguments count as INTERNAL_BENIGN, as in the sink guard
             actual_trust=min(trust_levels) if trust_levels else TrustLevel.INTERNAL_BENIGN,
-            required_trust=policy.minimum_trust_level,
-            action_taken=policy.action_on_violation,
+            required_trust=required_trust,
+            action_taken=action,
             timestamp=time.time(),
             details=f"AST verification failed on '{arg_name}': {'; '.join(issues)}",
         )
@@ -196,14 +204,14 @@ class TaintInterceptionMiddleware:
         self, sink_type: SinkType, arg_name: str, part: TaintedValue
     ) -> ViolationReport:
         """Report an argument whose taint tag fails HMAC verification and log it."""
-        policy = self.sink_guard.policies[sink_type]
+        required_trust, action = self._policy_terms(sink_type)
         report = ViolationReport(
             sink_type=sink_type,
             blocked_labels=set(part.labels),
             # The claimed trust cannot be believed once the signature is broken
             actual_trust=TrustLevel.PUBLIC_UNTRUSTED,
-            required_trust=policy.minimum_trust_level,
-            action_taken=policy.action_on_violation,
+            required_trust=required_trust,
+            action_taken=action,
             timestamp=time.time(),
             details=(
                 f"Taint tag from source '{part.tag.source_id}' on '{arg_name}' "
