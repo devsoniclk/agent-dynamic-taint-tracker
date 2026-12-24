@@ -273,3 +273,13 @@ def test_propagate_concat_keeps_taint_of_items_inside_collections():
     text = engine.propagate_concat("args: ", [hostile])
     assert text.value == "args: ['; rm -rf /']"
     assert text.labels == {TaintLabel.UNTRUSTED_INGRESS}
+
+
+@pytest.mark.parametrize(
+    "forged", ["\u00e9" * 64, 12345, None, b"\x00" * 32], ids=["non_ascii", "int", "none", "bytes"]
+)
+def test_verify_tag_rejects_malformed_signatures(forged):
+    engine = DynamicTaintEngine()
+    tagged = engine.tag_value("ls", trust_level=TrustLevel.RESTRICTED_SECRET)
+    tagged.tag.hmac_signature = forged
+    assert engine.verify_tag(tagged) is False

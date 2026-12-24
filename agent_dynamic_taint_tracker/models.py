@@ -93,8 +93,14 @@ class CryptographicTaintTag:
 
     def verify_integrity(self, secret_key: bytes) -> bool:
         """Verify the cryptographic authenticity of this tag."""
+        signature = self.hmac_signature
+        if not isinstance(signature, str):
+            return False
         expected = self.compute_digest(secret_key)
-        return hmac.compare_digest(self.hmac_signature, expected)
+        # compare_digest raises on str holding non-ASCII text, so compare bytes
+        return hmac.compare_digest(
+            signature.encode("utf-8", "surrogatepass"), expected.encode("ascii")
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         return {
