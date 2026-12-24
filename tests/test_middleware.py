@@ -89,3 +89,17 @@ def test_intercept_unknown_tool_bypasses():
     allowed, violation = mw.intercept_sink_call("harmless_calc", {"expr": "1+1"})
     assert allowed
     assert violation is None
+
+
+def test_intercept_sink_call_checks_tagged_argv_and_bytes():
+    mw = TaintInterceptionMiddleware()
+    commands = [
+        ["sh", "-c", "ls; rm -rf /"],
+        b"ls; rm -rf /",
+    ]
+    for command in commands:
+        tagged = mw.engine.tag_value(command, [], TrustLevel.INTERNAL_BENIGN)
+        for argument in (command, tagged):
+            allowed, violation = mw.intercept_sink_call("run_command", {"argv": argument})
+            assert not allowed
+            assert "AST verification failed" in violation.details
