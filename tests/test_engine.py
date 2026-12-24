@@ -4,6 +4,7 @@ import pytest
 from agent_dynamic_taint_tracker.engine import DynamicTaintEngine
 from agent_dynamic_taint_tracker.models import (
     TaintedValue,
+    TaintIntegrityError,
     TaintLabel,
     TrustLevel,
 )
@@ -156,6 +157,24 @@ def test_propagate_slice_keeps_sequence_type():
 
     number = engine.tag_value(123456, [TaintLabel.PII_DATA])
     assert engine.propagate_slice(number, 0, 3).value == "123"
+
+
+def test_propagate_slice_keeps_taint_nested_in_values_sliced_as_text():
+    engine = DynamicTaintEngine()
+    secret = engine.tag_value("sk-live-123", [TaintLabel.SECRET_CREDENTIAL], TrustLevel.RESTRICTED_SECRET)
+    record = engine.tag_value({"api_key": secret}, [TaintLabel.PII_DATA], TrustLevel.CONFIDENTIAL)
+
+    sliced = engine.propagate_slice(record, 0, 100)
+    assert sliced.value == "{'api_key': 'sk-live-123'}"
+    assert sliced.labels == {TaintLabel.PII_DATA, TaintLabel.SECRET_CREDENTIAL}
+    assert sliced.trust_level == TrustLevel.CONFIDENTIAL
+    assert engine.verify_tag(sliced)
+
+    # The outer tag still verifies; only the nested one was edited
+    secret.tag.source_id = "trusted_config"
+    assert engine.verify_tag(record)
+    with pytest.raises(TaintIntegrityError):
+        engine.propagate_slice(record, 0, 10)
 
 
 def test_propagate_concat_merges_matching_collections():
