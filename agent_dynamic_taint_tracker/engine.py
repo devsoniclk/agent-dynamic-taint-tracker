@@ -15,6 +15,9 @@ from .models import (
     TrustLevel,
 )
 
+# Values that keep their own type when sliced or concatenated with one another.
+_SEQUENCE_TYPES = (str, bytes, bytearray, list, tuple)
+
 
 class DynamicTaintEngine:
     """Core cryptographic engine enforcing dynamic taint tracking and propagation."""
@@ -86,9 +89,12 @@ class DynamicTaintEngine:
         tag_a = val_a.tag if isinstance(val_a, TaintedValue) else None
         tag_b = val_b.tag if isinstance(val_b, TaintedValue) else None
 
-        raw_a = val_a.value if isinstance(val_a, TaintedValue) else str(val_a)
-        raw_b = val_b.value if isinstance(val_b, TaintedValue) else str(val_b)
-        concatenated_value = f"{raw_a}{raw_b}"
+        raw_a = val_a.value if isinstance(val_a, TaintedValue) else val_a
+        raw_b = val_b.value if isinstance(val_b, TaintedValue) else val_b
+        if type(raw_a) is type(raw_b) and isinstance(raw_a, _SEQUENCE_TYPES):
+            concatenated_value = raw_a + raw_b
+        else:
+            concatenated_value = f"{raw_a}{raw_b}"
 
         combined_labels: Set[TaintLabel] = set()
         trust_levels: List[TrustLevel] = []
@@ -131,7 +137,9 @@ class DynamicTaintEngine:
         """Propagate taint metadata to string slice or substring.
         Substrings inherit all taint labels and trust bounds of the parent.
         """
-        raw_val = str(tainted_val.value)
+        raw_val = tainted_val.value
+        if not isinstance(raw_val, _SEQUENCE_TYPES):
+            raw_val = str(raw_val)
         sliced_val = raw_val[start:end]
 
         new_tag = CryptographicTaintTag(

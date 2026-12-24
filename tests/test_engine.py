@@ -144,3 +144,27 @@ def test_engine_audit_log():
     tv = engine.tag_value("test", [TaintLabel.PII_DATA])
     assert len(engine.audit_log) >= 1
     assert engine.audit_log[-1]["event_type"] == "TAG_CREATED"
+
+
+def test_propagate_slice_keeps_sequence_type():
+    engine = DynamicTaintEngine()
+    tainted = engine.tag_value(["a", "b", "c"], [TaintLabel.PII_DATA])
+    assert engine.propagate_slice(tainted, 0, 2).value == ["a", "b"]
+
+    raw = engine.tag_value(b"secret-key", [TaintLabel.SECRET_CREDENTIAL])
+    assert engine.propagate_slice(raw, 0, 6).value == b"secret"
+
+    number = engine.tag_value(123456, [TaintLabel.PII_DATA])
+    assert engine.propagate_slice(number, 0, 3).value == "123"
+
+
+def test_propagate_concat_merges_matching_collections():
+    engine = DynamicTaintEngine()
+    left = engine.tag_value(["a"], [TaintLabel.PII_DATA])
+    right = engine.tag_value(["b"], [TaintLabel.UNTRUSTED_INGRESS])
+    merged = engine.propagate_concat(left, right)
+    assert merged.value == ["a", "b"]
+    assert merged.labels == {TaintLabel.PII_DATA, TaintLabel.UNTRUSTED_INGRESS}
+
+    data = engine.tag_value(b"ab", [TaintLabel.PII_DATA])
+    assert engine.propagate_concat(data, b"cd").value == b"abcd"
