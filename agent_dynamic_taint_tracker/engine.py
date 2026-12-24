@@ -11,6 +11,7 @@ from .lattice import InformationFlowLattice
 from .models import (
     CryptographicTaintTag,
     TaintedValue,
+    TaintIntegrityError,
     TaintLabel,
     TrustLevel,
 )
@@ -75,6 +76,16 @@ class DynamicTaintEngine:
             })
         return is_valid
 
+    def _require_valid(self, tainted_val: TaintedValue) -> None:
+        """Refuse to derive a freshly signed tag from one that fails verification.
+
+        Re-signing a stripped or forged tag would launder it into a valid one.
+        """
+        if not self.verify_tag(tainted_val):
+            raise TaintIntegrityError(
+                f"Taint tag from source '{tainted_val.tag.source_id}' failed HMAC verification"
+            )
+
     def propagate_concat(
         self,
         val_a: Union[TaintedValue, str, Any],
@@ -86,6 +97,9 @@ class DynamicTaintEngine:
         - TrustLevel: min(TrustLevel_A, TrustLevel_B) (bounded by least-trusted component)
         - Hop Count: max(Hop_A, Hop_B) + 1
         """
+        for val in (val_a, val_b):
+            if isinstance(val, TaintedValue):
+                self._require_valid(val)
         tag_a = val_a.tag if isinstance(val_a, TaintedValue) else None
         tag_b = val_b.tag if isinstance(val_b, TaintedValue) else None
 
@@ -137,6 +151,7 @@ class DynamicTaintEngine:
         """Propagate taint metadata to string slice or substring.
         Substrings inherit all taint labels and trust bounds of the parent.
         """
+        self._require_valid(tainted_val)
         raw_val = tainted_val.value
         if not isinstance(raw_val, _SEQUENCE_TYPES):
             raw_val = str(raw_val)
@@ -167,6 +182,7 @@ class DynamicTaintEngine:
 
         for item in inputs:
             if isinstance(item, TaintedValue):
+                self._require_valid(item)
                 combined_labels.update(item.tag.labels)
                 trust_levels.append(item.tag.trust_level)
                 hop_counts.append(item.tag.hop_count)
@@ -199,6 +215,7 @@ class DynamicTaintEngine:
         sanitize_fn: Optional[Callable[[Any], Any]] = None,
     ) -> TaintedValue:
         """Explicitly declassify a tainted value through an audited boundary."""
+        self._require_valid(tainted_val)
         cleaned_value = sanitize_fn(tainted_val.value) if sanitize_fn else tainted_val.value
         remaining_labels = set(tainted_val.tag.labels) - set(labels_to_remove)
         new_trust = tainted_val.tag.trust_level if elevate_trust is None else elevate_trust
