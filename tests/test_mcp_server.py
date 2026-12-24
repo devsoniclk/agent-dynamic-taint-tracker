@@ -276,3 +276,32 @@ def test_mcp_verify_reports_non_ascii_signature_as_invalid():
     })
     assert "error" not in resp
     assert json.loads(resp["result"]["content"][0]["text"]) == {"valid": False}
+
+
+def _run_stdio_bytes(server, data, encoding):
+    stdin = io.TextIOWrapper(io.BytesIO(data), encoding=encoding)
+    with patch("sys.stdin", stdin), patch("sys.stdout", new_callable=io.StringIO) as stdout:
+        server.run_stdio()
+    return [json.loads(line) for line in stdout.getvalue().splitlines()]
+
+
+def test_mcp_stdio_answers_invalid_utf8_with_a_parse_error():
+    ping = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}).encode()
+    responses = _run_stdio_bytes(AgentTaintMCPServer(), b"\xff\xfe\n" + ping + b"\n", "utf-8")
+    assert responses[0]["id"] is None
+    assert responses[0]["error"]["code"] == -32700
+    assert responses[1] == {"jsonrpc": "2.0", "id": 2, "result": {}}
+
+
+def test_mcp_stdio_reads_utf8_whatever_the_locale_encoding():
+    request = {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {"name": "taint_tag", "arguments": {"value": "caf\u00e9 \u2615"}},
+    }
+    data = json.dumps(request, ensure_ascii=False).encode("utf-8") + b"\n"
+    # A Windows console or a Latin-1 locale would decode these bytes differently
+    (response,) = _run_stdio_bytes(AgentTaintMCPServer(), data, "latin-1")
+    result = json.loads(response["result"]["content"][0]["text"])
+    assert result["value"] == "caf\u00e9 \u2615"
