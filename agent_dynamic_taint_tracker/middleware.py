@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 from .ast_sanitizer import ASTPreconditionValidator
 from .circuit_breaker import MemorySanitizerCircuitBreaker
@@ -18,6 +18,35 @@ from .models import (
     unwrap_tainted,
 )
 from .sink_guard import DangerousSinkGuard
+
+
+def _iter_text(value: Any) -> Iterator[str]:
+    """Yield the text held in a tool output, looking inside nested containers.
+
+    Each string is scanned on its own: str() of a dict or list would escape
+    newlines and tabs, hiding injection text spread over several lines.
+    """
+    stack: List[Any] = [value]
+    seen: Set[int] = set()
+    while stack:
+        item = stack.pop()
+        if isinstance(item, (TaintedValue, list, tuple, set, frozenset, dict)):
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+        if isinstance(item, str):
+            yield item
+        elif isinstance(item, (bytes, bytearray)):
+            yield bytes(item).decode("utf-8", "replace")
+        elif isinstance(item, TaintedValue):
+            stack.append(item.value)
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            stack.extend(item)
+        else:
+            yield str(item)
 
 
 class TaintInterceptionMiddleware:
@@ -78,8 +107,7 @@ class TaintInterceptionMiddleware:
         if tool_name in self.UNTRUSTED_TOOL_NAMES:
             labels.add(TaintLabel.UNTRUSTED_INGRESS)
 
-        text_content = str(raw_output)
-        if self.detect_prompt_injection(text_content):
+        if any(self.detect_prompt_injection(text) for text in _iter_text(raw_output)):
             labels.add(TaintLabel.PROMPT_INJECTION)
 
         if labels:
