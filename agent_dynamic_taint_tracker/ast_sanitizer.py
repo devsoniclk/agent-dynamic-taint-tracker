@@ -27,6 +27,34 @@ class ASTPreconditionValidator:
         "socket",
         "urllib",
         "requests",
+        # These hand out the modules and builtins above under another name
+        "importlib",
+        "builtins",
+    }
+
+    # Process launching calls, whatever name the os module was reached through
+    DANGEROUS_ATTRIBUTE_CALLS: Set[str] = {
+        "system",
+        "popen",
+        "spawn",
+        "execl",
+        "execle",
+        "execlp",
+        "execlpe",
+        "execv",
+        "execve",
+        "execvp",
+        "execvpe",
+        "spawnl",
+        "spawnle",
+        "spawnlp",
+        "spawnlpe",
+        "spawnv",
+        "spawnve",
+        "spawnvp",
+        "spawnvpe",
+        "posix_spawn",
+        "posix_spawnp",
     }
 
     DANGEROUS_SHELL_PATTERNS: List[re.Pattern] = [
@@ -52,7 +80,10 @@ class ASTPreconditionValidator:
                 func = node.func
                 if isinstance(func, ast.Name) and func.id in self.DANGEROUS_FUNCTIONS:
                     issues.append(f"Forbidden builtin call: '{func.id}'")
-                elif isinstance(func, ast.Attribute) and func.attr in ("system", "popen", "spawn"):
+                elif (
+                    isinstance(func, ast.Attribute)
+                    and func.attr in self.DANGEROUS_ATTRIBUTE_CALLS
+                ):
                     issues.append(f"Forbidden attribute call: '{func.attr}'")
 
             # Check imports

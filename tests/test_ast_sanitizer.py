@@ -96,3 +96,25 @@ def test_validate_shell_commands():
         valid, issues = validator.validate_shell_command(cmd)
         assert not valid
         assert len(issues) > 0
+
+
+def test_validate_blocks_indirect_imports_and_process_launchers():
+    validator = ASTPreconditionValidator()
+    cases = {
+        "import importlib\nimportlib.import_module('os')": "Forbidden module import: 'importlib'",
+        "from importlib import import_module": "Forbidden module from-import: 'importlib'",
+        "import builtins\nbuiltins.eval('1')": "Forbidden module import: 'builtins'",
+        "mod.execv('/bin/sh', ['sh'])": "Forbidden attribute call: 'execv'",
+        "mod.execvpe('sh', ['sh'], {})": "Forbidden attribute call: 'execvpe'",
+        "mod.spawnlp(0, 'sh', 'sh')": "Forbidden attribute call: 'spawnlp'",
+        "mod.posix_spawn('/bin/sh', ['sh'], {})": "Forbidden attribute call: 'posix_spawn'",
+    }
+    for code, expected in cases.items():
+        valid, issues = validator.validate_python_ast(code)
+        assert not valid, code
+        assert expected in issues, issues
+
+    # Ordinary methods that only share a prefix stay allowed
+    for code in ("cursor.execute('select 1')", "pattern = re.compile('a+')", "q.executemany(rows)"):
+        valid, issues = validator.validate_python_ast(code)
+        assert valid, (code, issues)
